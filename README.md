@@ -8,7 +8,28 @@ Not wired into TrenchScanner or TokenSage. The **TrenchScanner-seeded pilot** do
 
 `docs/GUIDELINE.md` is GCR's brief for a standalone product. It is not the integration plan, and it is not implemented.
 
-## Status
+## Long Tail — experimental offline candidate (2026-12-02)
+
+**Not a live integration or hackathon submission.** Reuses TrenchScanner's existing selected-alert stream, a mint-wide social observation, raw mention dynamics, a sample-only recurring author-trace heuristic, and a separate CoinGecko-shaped descriptive market outcome. No trading, independent-voices score or predictive lift is established.
+
+Node 22, existing lockfile:
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+npm run check:cli
+npm test
+npm run demo:long-tail
+npm run experiment:acquisition
+npm run collect
+```
+
+The two experiments use synthetic fixtures only; the final command is a no-I/O dry-run. No credentials are needed. See [experiment receipts](docs/EXPERIMENTS.md) and [scoring limitations](docs/SCORING.md). The demo does not call CoinGecko yet; a real API-backed demonstration and verified rights are still necessary.
+
+How CoinGecko is intended to be used: the candidate builds an explicit Solana pool-minute OHLCV request for the supplied mint in USD and validates a complete closed 60-minute window, then reuses the descriptive returns function. How Solana is used: supplied SPL mint account evidence and mint-keyed observations; no RPC or wallet access in the demo. Fixture account bytes are not proof of a real on-chain mint.
+
+**Collection behavior changed:** the subscriber collector now defaults to dry-run. A separately authorized pilot uses a single WebSocket, 10 minutes / 50 projected records / 1 MiB maximum, no reconnect, a private `~/.config/xscanner/model-alert.key` file (not an environment variable), and explicit `--execute --rights-confirmed`. The latter flag is an operator attestation, not a legal check. The real pilot has not been run. Never share credentials or private data in GitHub. Application-level record limits do not establish a hard process-memory bound.
+
+## Historical status
 
 Observed 2026-11-12 (`npx vitest run`, `npx tsc --noEmit`):
 

@@ -143,3 +143,38 @@ What this does not answer:
 - Statistical significance (`n = 30` is too small).
 - Discussions without the raw mint address (ticker/name or `links.twitter` replies).
 - Whether X adds value beyond TokenSage (still blocked on `outcomes` export from GCR).
+
+## X2-A — Synthetic acquisition-policy comparison (local candidate, 2026-12-02)
+
+**Scope:** offline simulation; no requests, credentials, spend, trading, real labels or provider billing assumptions. This is not a production budget governor. Reuses the local X4.1 observation gate, X4.2 raw mention dynamics and X4.3 sample-only author-coordination heuristic. The latter is not an authenticity classifier or an effective-voices estimate.
+
+Reproduce with Node 22 and the existing locked dependencies:
+`node --import tsx scripts/experiment-acquisition.ts`
+
+- Fixed population of 60 synthetic candidates: 20 high velocity, 30 steady, 10 missing counts. Each regime has 16 constructed positive recurring-trace diagnostics.
+- Same 12 equal-cost enrichment units per repetition, 100 deterministic seeds (0..99), four policies. Selection depends only on candidate ID, velocity/availability and seed, never the hidden diagnostic. Tie breaks and exploration use SHA-256 rankings. Exploration includes missing counts.
+- Regimes: positive association, approximately neutral, inverse association between velocity and constructed diagnostics. These are deliberately designed counterfactuals, not observed market regimes.
+- Mean diagnostics retrieved:
+
+| Policy (exploitation/exploration) | Positive | Neutral | Inverse |
+|---|---:|---:|---:|
+| 0/12 | 3.38 | 3.21 | 3.24 |
+| 9/3 | 6.22 | 2.96 | 1.74 |
+| 6/6 | 5.18 | 3.08 | 2.25 |
+| 12/0 | 7.43 | 3.06 | 1.17 |
+
+Mean selections among the 10 candidates with missing counts: 2.09, 0.58, 1.11, 0 respectively. Distinct candidates ever selected across 100 repetitions: 60, 59, 60, 20 respectively.
+
+The same output was reproduced byte-for-byte in a second isolated execution. Result SHA-256: `9aadea5a228778905bde211451171298a732dd29caee2f844d921b1561ff6965`. Local qualification: 105 tests in 14 files, CLI type check PASS. No real provider requests.
+
+**Interpretation:** exploitation can help when the prioritization signal is informative, and can harm when it is not. Preserve an exploration lane and record sampling eligibility and probabilities in any later real study. Do not select a production exploration fraction from this simulation. Repetitions vary the selection seed, not the population; diagnostics are constructed to match the heuristic, so this does not establish detection quality, unbiased estimates, latency, monetary savings or financial value. Equal enrichment units do not model per-post prices, pagination, variable provider coverage, repeated calls, or time-dependent availability. Live policy, data rights, budget and provider admission remain separate decisions.
+
+## X5-A — Long Tail vertical slice (local synthetic candidate, 2026-12-02)
+
+Run offline: `node --import tsx scripts/demo-long-tail.ts`. Uses the existing locked dependencies. No credentials, network or real data are required. The demo projects a synthetic Model Alert, rejects social features at the original alert time, derives raw mention dynamics from a later available observation, runs the sample-only author heuristic and qualifies a separate retrospective market outcome. No TokenSage or TrenchScanner production integration is claimed.
+
+Market contract: [CoinGecko Pool OHLCV Chart by Pool Address](https://docs.coingecko.com/reference/pool-ohlcv-contract-address), documentation consulted 2026-12-02. Request construction binds Solana, pool, mint, USD, one-minute aggregation, 60 bars, explicit end and no empty-interval filling. Admission checks response metadata for token membership and exact minute coverage, rejects duplicates, invalid OHLCV and unavailable evidence, then reuses computeReturns. A supplied request URL and timestamps are not authenticated transport provenance; pool identity and quote-side semantics need live qualification. The strict gate deliberately abstains on sparse pools. This is separate from the historical tolerant price path, whose complete flag means elapsed time, not full coverage.
+
+Observed synthetic receipt: original alert unavailable (observation_not_available_at_cutoff), 80 mentions, EWMA velocity 3.38201854672898; descriptive constructed market returns +5%, +15%, +60% at 5/15/60 min from the later minute-aligned anchor. These values are fixture design, not empirical market results. Two isolated executions byte-identical. SHA-256: `7ed70a42e635ba9dcc07cf33d11df5220dc3fc35ff1389b889ce0aa931999f5c`. Build, CLI check, 110 tests in 15 files PASS; zero provider calls.
+
+**Remaining gates:** confirmed lawful retention/use and valid credentials, explicitly bounded live acquisition, actual receipt capture, provider and pool semantics, sampled-post coverage and author attribution, measured costs, and independent real-market evaluation. The demo does not meet the hackathon's real API-use requirement yet. No deployed integration, no calibrated effective voices, no ablation or executable PnL. No live execution implied by this record.
