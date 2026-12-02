@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessPointInTimeCounts, buildXCountsUrl, parseXCountsPage, summarizeXCountsBeforeCutoff } from "../src/adapters/x-counts.js";
+import { assessPointInTimeCounts, buildXCountsUrl, parseXCountsPage, parseXCountsPageStrict, summarizeXCountsBeforeCutoff } from "../src/adapters/x-counts.js";
 
 describe("x-counts adapter", () => {
   it("builds minute-granularity counts URL", () => {
@@ -122,5 +122,21 @@ describe("point-in-time eligibility of official X counts", () => {
 
   it("treats the response timestamp as admissible on the exact decision boundary", () => {
     expect(assessPointInTimeCounts(page, { ...evidence, decisionAtMs: response }).status).toBe("admissible");
+  });
+});
+
+describe("strict parser shared with measurement", () => {
+  const bin = { start: "2026-11-14T16:00:00Z", end: "2026-11-14T16:01:00Z", tweet_count: 1 };
+  it("retains the alternate pagination marker for evidence admission", () => {
+    const page = parseXCountsPageStrict({ data: [bin], meta: { total_tweet_count: 1, pagination_token: "more" } });
+    expect(page?.nextToken).toBe("more");
+  });
+  it("rejects conflicting pagination markers and duplicate minutes", () => {
+    expect(parseXCountsPageStrict({
+      data: [bin], meta: { total_tweet_count: 1, next_token: "a", pagination_token: "b" },
+    })).toBeNull();
+    expect(parseXCountsPageStrict({
+      data: [bin, bin], meta: { total_tweet_count: 2 },
+    })).toBeNull();
   });
 });
