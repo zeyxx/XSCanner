@@ -61,6 +61,8 @@ A mint alone misses the linked thread and the chain flags. See `docs/INTEGRATION
 
 Draft. Not connected.
 
+2026-12-02 candidate: `src/collect/attention.ts` qualifies counts and caller-supplied temporal evidence, `src/metrics/mention-dynamics.ts` computes versioned raw-count dynamics, `src/metrics/author-coordination.ts` computes sample-only heuristic groups, and `src/prices/coingecko-observation.ts` admits strict descriptive outcomes. The offline demo combines these pieces; it does not call a live provider. The historical removed scoring modules below are not these new modules. The collection CLI is dry-run by default; real execution remains separately gated. See the README and EXPERIMENTS.md for the current candidate.
+
 | Piece | Git-tree status / interpretation |
 |---|---|
 | `src/measure.ts`, `src/adapters/x-counts.ts`, `src/adapters/getxapi.ts` | **Present**, unit-tested primitives only; no live integration or valid production score |
