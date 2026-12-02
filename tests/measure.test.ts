@@ -336,3 +336,92 @@ describe("mint account gate (fail closed before provider calls)", () => {
     expect(paidCalls).toBe(0);
   });
 });
+
+describe("X0-C shared measurement invariants", () => {
+  const validAccount = () => ({
+    kind: "account" as const, owner: TOKEN_LEGACY, executable: false, data: mintBytes(),
+  });
+  const deps = () => ({
+    now: () => new Date("2026-11-22T16:00:00Z"),
+    readAccount: async () => validAccount(),
+    readCounts: async (): Promise<unknown> => countsBody,
+    cache: new Map(),
+  });
+
+  it("rejects a complete page with a total larger than the sum", async () => {
+    const d = deps();
+    const result = await measureAttention(MINT, {
+      ...d, readCounts: async () => ({ ...countsBody, meta: { total_tweet_count: 2 } }),
+    });
+    expect(result).toEqual({ kind: "unknown", reason: "invalid_counts" });
+    expect(d.cache.size).toBe(0);
+  });
+
+  it("rejects duplicate minute bins even if their sum matches meta", async () => {
+    const d = deps();
+    const result = await measureAttention(MINT, {
+      ...d, readCounts: async () => ({
+        data: [countsBody.data[1], countsBody.data[1]],
+        meta: { total_tweet_count: 2 },
+      }),
+    });
+    expect(result).toEqual({ kind: "unknown", reason: "invalid_counts" });
+    expect(d.cache.size).toBe(0);
+  });
+
+  it("preserves incomplete pagination via either token field", async () => {
+    for (const field of ["next_token", "pagination_token"]) {
+      const d = deps();
+      const result = await measureAttention(MINT, {
+        ...d, readCounts: async () => ({
+          ...countsBody, meta: { total_tweet_count: 1, [field]: "next" },
+        }),
+      });
+      expect(result).toEqual({ kind: "unknown", reason: "pagination_incomplete" });
+      expect(d.cache.size).toBe(0);
+    }
+  });
+
+  it("does not mistake a rejected or absent RPC read for an invalid mint", async () => {
+    for (const kind of ["rejected", "absent"] as const) {
+      let calls = 0;
+      const d = deps();
+      expect(await measureAttention(MINT, {
+        ...d, readAccount: async () => ({ kind }),
+        readCounts: async () => { calls++; return countsBody; },
+      })).toEqual({ kind: "unknown", reason: "account_unavailable" });
+      expect(calls).toBe(0);
+      expect(d.cache.size).toBe(0);
+    }
+  });
+
+  it("treats a thrown account read as unknown and does not request X", async () => {
+    let calls = 0;
+    const d = deps();
+    expect(await measureAttention(MINT, {
+      ...d, readAccount: async () => { throw new Error("transport"); },
+      readCounts: async () => { calls++; return countsBody; },
+    })).toEqual({ kind: "unknown", reason: "account_unavailable" });
+    expect(calls).toBe(0);
+    expect(d.cache.size).toBe(0);
+  });
+
+  it("treats a thrown counts read as unknown without caching or retry", async () => {
+    const d = deps();
+    let calls = 0;
+    expect(await measureAttention(MINT, {
+      ...d, readCounts: async () => { calls++; throw new Error("transport"); },
+    })).toEqual({ kind: "unknown", reason: "counts_unavailable" });
+    expect(calls).toBe(1);
+    expect(d.cache.size).toBe(0);
+  });
+
+  it("bounds its cache globally across distinct synthetic mint keys", async () => {
+    const d = deps();
+    for (let i = 0; i < 129; i++) {
+      expect((await measureAttention("fixture-" + i, d)).kind).toBe("measured");
+    }
+    expect(d.cache.size).toBe(128);
+    expect([...d.cache.keys()].some(k => k.startsWith("fixture-0:"))).toBe(false);
+  });
+});

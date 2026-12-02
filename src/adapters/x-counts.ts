@@ -75,9 +75,15 @@ export function parseXCountsPageStrict(raw: unknown): XCountsPage | null {
       typeof obj.meta !== "object" || obj.meta === null || Array.isArray(obj.meta)) return null;
   const meta = obj.meta as Record<string, unknown>;
   if (!Number.isSafeInteger(meta.total_tweet_count) || (meta.total_tweet_count as number) < 0) return null;
-  if (meta.next_token !== undefined && meta.next_token !== null &&
-      (typeof meta.next_token !== "string" || meta.next_token.length === 0)) return null;
+  // Preserve either pagination marker; a conflicting or malformed pair is not evidence.
+  for (const token of [meta.next_token, meta.pagination_token]) {
+    if (token != null && (typeof token !== "string" || token.trim().length === 0)) return null;
+  }
+  if (meta.next_token != null && meta.pagination_token != null &&
+      meta.next_token !== meta.pagination_token) return null;
+  const nextToken = meta.next_token ?? meta.pagination_token;
   const bins: XCountBin[] = [];
+  const seen = new Set<number>();
   let total = 0;
   for (const item of obj.data) {
     if (typeof item !== "object" || item === null || Array.isArray(item)) return null;
@@ -89,6 +95,8 @@ export function parseXCountsPageStrict(raw: unknown): XCountsPage | null {
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) ||
         startMs % 60_000 !== 0 || endMs - startMs !== 60_000) return null;
     bins.push({ start: b.start, end: b.end, startMs, endMs, tweetCount: b.tweet_count as number });
+    if (seen.has(startMs)) return null;
+    seen.add(startMs);
     total += b.tweet_count as number;
     if (!Number.isSafeInteger(total)) return null;
   }
@@ -96,7 +104,7 @@ export function parseXCountsPageStrict(raw: unknown): XCountsPage | null {
   return {
     bins,
     totalTweetCount: total,
-    nextToken: typeof meta.next_token === "string" ? meta.next_token : null,
+    nextToken: typeof nextToken === "string" ? nextToken : null,
   };
 }
 
