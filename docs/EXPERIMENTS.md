@@ -178,3 +178,14 @@ Market contract: [CoinGecko Pool OHLCV Chart by Pool Address](https://docs.coing
 Observed synthetic receipt: original alert unavailable (observation_not_available_at_cutoff), 80 mentions, EWMA velocity 3.38201854672898; descriptive constructed market returns +5%, +15%, +60% at 5/15/60 min from the later minute-aligned anchor. These values are fixture design, not empirical market results. Two isolated executions byte-identical. SHA-256: `7ed70a42e635ba9dcc07cf33d11df5220dc3fc35ff1389b889ce0aa931999f5c`. Build, CLI check, 110 tests in 15 files PASS; zero provider calls.
 
 **Remaining gates:** confirmed lawful retention/use and valid credentials, explicitly bounded live acquisition, actual receipt capture, provider and pool semantics, sampled-post coverage and author attribution, measured costs, and independent real-market evaluation. The demo does not meet the hackathon's real API-use requirement yet. No deployed integration, no calibrated effective voices, no ablation or executable PnL. No live execution implied by this record.
+
+## RF-01 — Replay Fidelity (2026-12-12 observation; local v0.2 candidate)
+
+Public market-provider comparison only, not a TrenchScanner alert, strategy evaluation or an XScanner feature ablation. The first trending Solana pool with 30–300 reported h1 buys+sells and creation before the selected window was chosen. Pool PENGUIN/SOL, 17:35–18:35 UTC; 4 attempted market requests (3 HTTP 200, 1 HTTP 400). The range endpoint rejected ISO timestamps and accepted UNIX seconds in this test. Pagination returned a terminal null cursor. Raw responses and receipts remain private on the workstation, outside Git.
+
+Reproduce against the local evidence directory:
+`node --import tsx scripts/replay-fidelity.ts <evidence-directory>`
+
+Observed: 133 unique in-window trades, 43 matched minutes, 17 minutes with neither returned candle nor trade, 16 candles before the window and one at its exclusive end. Median absolute high/low/volume differences approximately zero; maximum high/low differences 1.6887376% / 1.8914577%. Above 0.01%: high 18/43, low 11/43, volume 0/43. Strict existing market outcome validator abstains (invalid_candle); its contract is unchanged. The new comparison does not imply a continuous price series.
+
+Limits: single nonrandom pool/window; both views from one provider; no independent ground truth, orderbook, quote execution, alert or financial PnL. Receipt checks bind local supplied request/time/pagination, not authenticated origin. A terminal cursor establishes provider-reported pagination only. Trades flagged anomalous are counted and included descriptively; no inference about their validity. No live acquisition CLI or production integration in this candidate. No raw provider data or credentials in Git; verify retention/publication terms before sharing evidence.
