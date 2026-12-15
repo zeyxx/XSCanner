@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import type { AlertRecord } from "../src/collect/record.js";
 import { settledMints } from "../src/prices/analyze.js";
+import {createRawRun,captureRawResponse,readCapturedJson} from "../src/experiment/raw-response.js";
 import { computeReturns, type Candle } from "../src/prices/returns.js";
 
 /**
@@ -8,15 +9,17 @@ import { computeReturns, type Candle } from "../src/prices/returns.js";
  * GeckoTerminal (free, ~30 requests/min) and writes the returns after the first alert
  * to data/prices.jsonl. Read-only on the network, no key. A mint is skipped once a complete row exists.
  *
- * Usage: npm run prices [-- --min-age <minutes>]   (default 65: a full hour plus a margin)
+ * Usage: npm run prices -- --raw-retention-confirmed [--min-age <minutes>]   (default 65: a full hour plus a margin)
  */
-const minAgeMin = Number(process.argv[process.argv.indexOf("--min-age") + 1]) || 65;
+const args=process.argv.slice(2);
+if(args[0]!=="--raw-retention-confirmed" || !(args.length===1 || (args.length===3&&args[1]==="--min-age"&&/^\d+$/.test(args[2]!)))) {
+  throw new Error("Usage: npm run prices -- --raw-retention-confirmed [--min-age <minutes>]");
+}
+const minAgeMin=args.length===3?Number(args[2]):65;
+if(!Number.isSafeInteger(minAgeMin)||minAgeMin<65)throw new Error("min-age must be at least 65 minutes");
 const PRICES_FILE = "data/prices.jsonl";
-/** Starts at 4 s between calls; doubles (max 60 s) after a 429 and eases back after successes. */
-let spacingMs = 4_000;
-const MIN_SPACING_MS = 4_000;
-const MAX_SPACING_MS = 60_000;
-const MAX_RETRIES = 4;
+// Keep the existing minimum spacing; stop the run on capture/provider error.
+const spacingMs=4_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type First = { mint: string; symbol: string | null; t0: string; alertPriceUsd: number | null };
@@ -47,31 +50,21 @@ function done(): Set<string> {
   return settledMints(rows);
 }
 
-async function getJson(url: string): Promise<unknown> {
-  for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
-    if (res.status === 429 && attempt < MAX_RETRIES) {
-      // Honor the provider's limit: wait what it asks (else 60 s), then slow down our own pace.
-      const asked = Number(res.headers.get("retry-after"));
-      const waitMs = Number.isFinite(asked) && asked > 0 ? asked * 1000 : 60_000;
-      spacingMs = Math.min(MAX_SPACING_MS, spacingMs * 2);
-      console.log(`429 from ${new URL(url).host}, waiting ${Math.round(waitMs / 1000)} s, spacing now ${spacingMs / 1000} s`);
-      await sleep(waitMs);
-      continue;
-    }
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${new URL(url).host}`);
-    spacingMs = Math.max(MIN_SPACING_MS, Math.floor(spacingMs * 0.9));
-    return res.json();
-  }
+let requestIndex=0;
+async function getJson(url: string): Promise<{body:unknown; name:string}> {
+  const name="market-"+String(requestIndex++);
+  await captureRawResponse(evidenceDir,name,url,{accept:"application/json"});
+  return {body:readCapturedJson(evidenceDir,name),name};
 }
 
 type Pair = { pairAddress: string; dexId: string; quoteToken?: { symbol?: string }; liquidity?: { usd?: number } };
 
-async function resolvePool(mint: string): Promise<Pair | null> {
-  const body = (await getJson(`https://api.dexscreener.com/latest/dex/tokens/${mint}`)) as { pairs?: Pair[] };
-  const pairs = body.pairs ?? [];
+async function resolvePool(mint: string): Promise<{pair:Pair|null;name:string}> {
+  const raw=await getJson(`https://api.dexscreener.com/latest/dex/tokens/${mint}`);
+  const body=raw.body as {pairs?:Pair[]};
+  const pairs=body.pairs??[];
   pairs.sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
-  return pairs[0] ?? null;
+  return {pair:pairs[0]??null,name:raw.name};
 }
 
 const skip = done();
@@ -81,10 +74,14 @@ const todo = firstAlerts().filter(
 );
 console.log(`mints with alerts: ${firstAlerts().length}  already complete: ${skip.size}  to fetch: ${todo.length}`);
 
+if(!todo.length)process.exit(0);
+const evidenceDir=createRawRun("market-prices");
+process.umask(0o077);
+console.log("Private raw evidence:",evidenceDir);
 for (const t of todo) {
   try {
     const t0Sec = Math.floor(Date.parse(t.t0) / 1000);
-    const pair = await resolvePool(t.mint);
+    const {pair,name:poolName} = await resolvePool(t.mint);
     if (!pair) {
       appendFileSync(
         PRICES_FILE,
@@ -92,6 +89,7 @@ for (const t of todo) {
           mint: t.mint,
           symbol: t.symbol,
           t0: t.t0,
+          rawEvidence:{directory:evidenceDir,pool:poolName,candles:null},
           pool: null,
           dex: null,
           quote: null,
@@ -109,7 +107,8 @@ for (const t of todo) {
     const url =
       `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pair.pairAddress}/ohlcv/minute` +
       `?aggregate=1&limit=70&currency=usd&before_timestamp=${t0Sec + 3660}`;
-    const body = (await getJson(url)) as { data: { attributes: { ohlcv_list: Candle[] } } };
+    const raw=await getJson(url);
+    const body=raw.body as { data: { attributes: { ohlcv_list: Candle[] } } };
     const returns = computeReturns(body.data.attributes.ohlcv_list, t0Sec, nowSec);
     appendFileSync(
       PRICES_FILE,
@@ -117,6 +116,7 @@ for (const t of todo) {
         mint: t.mint,
         symbol: t.symbol,
         t0: t.t0,
+        rawEvidence:{directory:evidenceDir,pool:poolName,candles:raw.name},
         pool: pair.pairAddress,
         dex: pair.dexId,
         quote: pair.quoteToken?.symbol ?? null,
@@ -132,6 +132,8 @@ for (const t of todo) {
     );
   } catch (err) {
     console.log(t.symbol ?? t.mint, "failed:", String(err));
+    process.exitCode=1;
+    break; // Do not continue acquiring when evidence or provider state is uncertain.
   }
   await sleep(spacingMs);
 }

@@ -1,8 +1,8 @@
 import {execFileSync} from "node:child_process";
-import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from "node:fs";
-import {homedir} from "node:os";
+import {readFileSync,writeFileSync} from "node:fs";
 import {join,resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {createRawRun,captureRawResponse,readCapturedResponse} from "../src/experiment/raw-response.js";
 import {buildMarketRequest,type MarketRequest} from "../src/prices/coingecko-observation.js";
 import {buildTradeRangeRequest,compareReplay,type Page} from "../src/prices/replay-fidelity.js";
 
@@ -19,25 +19,9 @@ export async function acquireReplay(q:MarketRequest,dir:string,key:string,fetche
   const request=async(name:string,url:string):Promise<Page>=>{
     if(attempted>=MAX_REQUESTS)throw new Error("request budget exhausted");
     attempted++;
-    const started_at=new Date().toISOString();
-    let status=0,body:unknown,received_at:string;
-    // Record attempts before network I/O; no key or request headers in evidence.
-    save(name+".attempt",{url,started_at});
-    try{
-      const response=await fetcher(url,{headers:{"x-cg-pro-api-key":key,accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(15000)});
-      status=response.status;
-      if(status!==200)throw new Error("provider HTTP "+status);
-      const raw=await response.text();
-      if(raw.length>4_000_000)throw new Error("response too large");
-      body=JSON.parse(raw);
-    } catch {
-      save(name+".receipt",{url,started_at,received_at:new Date().toISOString(),status});
-      throw new Error("provider request failed (status "+status+")");
-    }
-    received_at=new Date().toISOString();
-    const receipt={url,started_at,received_at,status};
-    save(name+".receipt",receipt);save(name,body);
-    return {receipt,body};
+    await captureRawResponse(dir,name,url,{"x-cg-pro-api-key":key,accept:"application/json"},fetcher);
+    const {receipt:r,body}=readCapturedResponse(dir,name);
+    return {receipt:{url:r.url,started_at:r.startedAt,received_at:r.receivedAt,status:r.status},body};
   };
   try{
     const bars=await request("ohlcv",marketUrl);
@@ -62,8 +46,8 @@ export async function acquireReplay(q:MarketRequest,dir:string,key:string,fetche
   }
 }
 async function main(){
-  if(process.argv.length!==4||process.argv[2]!=="--live")throw new Error("usage: acquire-replay.ts --live <selection.json>");
-  const s=JSON.parse(readFileSync(process.argv[3],"utf8"));
+  if(process.argv.length!==5||process.argv[2]!=="--live"||process.argv[3]!=="--raw-retention-confirmed")throw new Error("usage: acquire-replay.ts --live --raw-retention-confirmed <selection.json>");
+  const s=JSON.parse(readFileSync(process.argv[4],"utf8"));
   const q={mint:s.mint,pool:s.pool,anchorSec:s.start_sec};
   buildMarketRequest(q);
   if(q.anchorSec+3600>Math.floor(Date.now()/1000))throw new Error("window not closed");
@@ -71,8 +55,7 @@ async function main(){
   try{key=execFileSync("secret-tool",["lookup","service","coingecko","project","xscanner"],{encoding:"utf8",stdio:["ignore","pipe","ignore"],timeout:5000}).trim();}
   catch{throw new Error("credential unavailable in local keyring");}
   if(!key)throw new Error("credential unavailable in local keyring");
-  const root=join(homedir(),".config","xscanner");mkdirSync(root,{recursive:true,mode:0o700});
-  const dir=mkdtempSync(join(root,"xscanner-replay-v03-"));
+  const dir=createRawRun("xscanner-replay");
   console.log("Evidence:",dir);
   const {attempted,result}=await acquireReplay(q,dir,key);
   console.log(JSON.stringify({attempted,matchedMinutes:result.matchedMinutes,trades:result.validInWindowTrades,tradePages:result.tradePages,neitherMinutes:result.neitherMinutes,differences:result.differences,executablePnlAvailable:false,ablationReady:false}));

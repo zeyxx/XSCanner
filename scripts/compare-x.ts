@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { buildGetXApiSearchUrl, parseGetXApiPage, summarizeGetXApiPage } from "../src/adapters/getxapi.js";
 import { buildXCountsUrl, parseXCountsPage, summarizeXCountsBeforeCutoff } from "../src/adapters/x-counts.js";
 import { dist, latestComplete, type PriceRow } from "../src/prices/analyze.js";
+import { createRawRun, captureRawResponse, readCapturedJson } from "../src/experiment/raw-response.js";
 import { planComparison } from "../src/experiment/paid-run.js";
 
 /**
@@ -11,7 +12,7 @@ import { planComparison } from "../src/experiment/paid-run.js";
  * Default is a read-only dry-run; NO provider request is sent.
  * Live usage requires --execute --limit N --max-usd USD
  *   --official-usd-per-request USD --getx-usd-per-request USD
- *   --pricing-reviewed-at YYYY-MM-DD --spending-cap-confirmed.
+ *   --pricing-reviewed-at YYYY-MM-DD --spending-cap-confirmed --raw-retention-confirmed.
  * The budget estimate is NOT a provider-enforced invoice limit.
  */
 // Fail closed on unknown/malformed flags BEFORE reading credentials or doing I/O.
@@ -58,6 +59,9 @@ const xBearer = process.env.X_API_BEARER_TOKEN;
 if (!getxKey || !xBearer) {
   throw new Error("Live --execute needs two current provider credentials; never reuse exposed keys.");
 }
+const evidenceDir = createRawRun("x-comparison");
+console.log("Private raw evidence:", evidenceDir);
+process.umask(0o077);
 mkdirSync("data", { recursive: true });
 
 for (const row of sample) {
@@ -70,25 +74,21 @@ for (const row of sample) {
   const gxUrl = buildGetXApiSearchUrl(row.mint, { product: "Latest" });
   const xcUrl = buildXCountsUrl(row.mint, { startTimeIso: startIso, endTimeIso: endIso });
 
-  const [gxRes, xcRes] = await Promise.all([
-    fetch(gxUrl, { headers: { Authorization: `Bearer ${getxKey}`, accept: "application/json" }, signal: AbortSignal.timeout(15_000) }),
-    fetch(xcUrl, { headers: { Authorization: `Bearer ${xBearer}`, accept: "application/json" }, signal: AbortSignal.timeout(15_000) }),
-  ]);
-
-  if (!gxRes.ok || !xcRes.ok) {
-    console.log(`${row.symbol ?? row.mint}: error getxapi=${gxRes.status} official=${xcRes.status}`);
-    // Any provider error may still be billable. Abort the entire run rather
-    // than continuing attempts with an unknown quota, balance or policy.
-    break;
-  }
-
-  const gxPage = parseGetXApiPage(await gxRes.json());
-  const xcPage = parseXCountsPage(await xcRes.json());
+  // Persist the original body before parsing, and stop on capture failure.
+  // Sequential requests avoid spending the second call if the first fails.
+  const index = sample.indexOf(row);
+  const gxName = "getx-" + index;
+  const xcName = "official-" + index;
+  await captureRawResponse(evidenceDir, gxName, gxUrl, { Authorization: `Bearer ${getxKey}`, accept:"application/json" });
+  const gxPage = parseGetXApiPage(readCapturedJson(evidenceDir, gxName));
+  await captureRawResponse(evidenceDir, xcName, xcUrl, { Authorization: `Bearer ${xBearer}`, accept:"application/json" });
+  const xcPage = parseXCountsPage(readCapturedJson(evidenceDir, xcName));
   const gx = summarizeGetXApiPage(gxPage, t0Ms);
   const xc = summarizeXCountsBeforeCutoff(xcPage, t0Ms);
 
   const entry = {
     fetchedAt: new Date().toISOString(),
+    rawEvidence: { directory: evidenceDir, getxapi: gxName, officialCounts: xcName },
     mint: row.mint,
     symbol: row.symbol ?? null,
     t0: row.t0,

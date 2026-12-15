@@ -32,7 +32,7 @@ export function planComparison(args: readonly string[], nowMs: number): Comparis
   const opts = new Map<string, string>();
   const switches = new Set<string>();
   const knownValues = new Set<string>(["--limit", "--pricing-reviewed-at", ...REQUIRED_PRICE_KEYS]);
-  const knownSwitches = new Set(["--execute", "--dry-run", "--spending-cap-confirmed"]);
+  const knownSwitches = new Set(["--execute", "--dry-run", "--spending-cap-confirmed", "--raw-retention-confirmed"]);
 
   for (let i = 0; i < args.length; i++) {
     const key = args[i]!;
@@ -59,13 +59,16 @@ export function planComparison(args: readonly string[], nowMs: number): Comparis
   if (!switches.has("--execute")) {
     if (opts.has("--max-usd") || opts.has("--official-usd-per-request") ||
         opts.has("--getx-usd-per-request") || opts.has("--pricing-reviewed-at") ||
-        switches.has("--spending-cap-confirmed")) {
+        (switches.has("--spending-cap-confirmed") || switches.has("--raw-retention-confirmed"))) {
       throw new Error("Budget/pricing flags without --execute are ambiguous.");
     }
     return { execute: false, limit, estimatedMaxUsd: null, maxProviderRequests: 0 };
   }
   if (!switches.has("--spending-cap-confirmed")) {
     throw new Error("Live requests need independent provider-side spending caps, then --spending-cap-confirmed.");
+  }
+  if (!switches.has("--raw-retention-confirmed")) {
+    throw new Error("Confirm raw response retention rights and duration with --raw-retention-confirmed.");
   }
   for (const key of REQUIRED_PRICE_KEYS) {
     if (!opts.has(key)) throw new Error(`Missing live budget evidence: ${key}.`);

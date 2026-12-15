@@ -1,3 +1,4 @@
+import {execFileSync} from "node:child_process";
 import {afterEach,describe,it,expect,vi} from "vitest";
 import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -19,6 +20,9 @@ describe("bounded replay acquisition",()=>{
   expect(new URL(String(f.mock.calls[2][0])).searchParams.get("cursor")).toBe("a+b");
   expect(f.mock.calls[0][1]?.redirect).toBe("error");
   expect(manifest(p).status).toBe("complete");
+  expect(readFileSync(join(p,"ohlcv.body"),"utf8")).toBe(JSON.stringify(bars));
+  const offline=JSON.parse(execFileSync(process.execPath,["--import","tsx","scripts/replay-fidelity.ts",p],{encoding:"utf8"}));
+  expect(offline).toEqual(r.result);
   expect(readFileSync(join(p,"ohlcv.receipt.json"),"utf8")).not.toContain("test-key");
  });
  it("stops at cap without producing a comparison",async()=>{
