@@ -113,3 +113,41 @@ describe("X3 Token-2022 parity (synthetic structural evidence)", () => {
     expect(run([ref()],[identity(a,101,acc)])).toMatchObject({reason:"identity_unavailable"});
   });
 });
+
+describe("X3 identity-proven non-mint candidates (synthetic, offline)", () => {
+  const wallet = (): AccountRead => ({ kind: "account", owner: "11111111111111111111111111111111", executable: false, data: new Uint8Array(0) });
+  it("drops a proven wallet address and resolves the single real mint in the same post", () => {
+    expect(qualify({
+      decisionAtMs: 100,
+      references: [ref(a, 90, "same_post"), ref(b, 90, "same_post")],
+      identities: [identity(b, 95, wallet()), identity(a, 96)],
+    })).toEqual({ status: "resolved", mint: a, method: "same_post", availableAtMs: 96 });
+  });
+  it("keeps ambiguity when two real mints remain alongside a wallet", () => {
+    const c = "11111111111111111111111111111114";
+    expect(qualify({
+      decisionAtMs: 100,
+      references: [ref(a), ref(b), ref(c)],
+      identities: [identity(a), identity(b), identity(c, 95, wallet())],
+    })).toMatchObject({ reason: "conflicting_references" });
+  });
+  it("reports not_a_mint when every referenced address is proven non-mint", () => {
+    expect(qualify({
+      decisionAtMs: 100,
+      references: [ref(a)],
+      identities: [identity(a, 95, wallet())],
+    })).toEqual({ status: "unresolved", reason: "not_a_mint" });
+  });
+  it("does not drop an address whose identity is unknown or only rejected", () => {
+    expect(qualify({
+      decisionAtMs: 100,
+      references: [ref(a), ref(b)],
+      identities: [identity(a)],
+    })).toMatchObject({ reason: "conflicting_references" });
+    expect(qualify({
+      decisionAtMs: 100,
+      references: [ref(a), ref(b)],
+      identities: [identity(a), identity(b, 95, { kind: "rejected" })],
+    })).toMatchObject({ reason: "conflicting_references" });
+  });
+});

@@ -51,9 +51,23 @@ export function qualifyMintAttribution(input: {
       input.identities.some(r => !time(r.readAtMs))) return unresolved("invalid_time");
   const refs = input.references.filter(r => r.availableAtMs <= input.decisionAtMs);
   if (!refs.length) return unresolved("no_explicit_reference");
-  const mints = new Set(refs.map(r => r.mint));
-  if (mints.size !== 1) return unresolved("conflicting_references");
-  const mint = refs[0]!.mint;
+  // Latest identity read per referenced address, as of the cutoff. A read that
+  // proves the address is a non-mint account (wallet, program, system account)
+  // removes that address from the candidate set; unknown or contradictory
+  // reads leave the address in place so ambiguity still fails closed.
+  const verdict = (mint: string): "mint" | "not_mint" | "unknown" => {
+    const reads = input.identities.filter(r => r.mint === mint && r.readAtMs <= input.decisionAtMs);
+    if (!reads.length) return "unknown";
+    const latest = Math.max(...reads.map(r => r.readAtMs));
+    const accounts = reads.filter(r => r.readAtMs === latest).map(r => r.account);
+    if (accounts.some(a => a.kind !== "account")) return "unknown";
+    return accounts.some(a => !isMint(a)) ? "not_mint" : "mint";
+  };
+  const declared = [...new Set(refs.map(r => r.mint))];
+  const candidates = declared.filter(m => verdict(m) !== "not_mint");
+  if (!candidates.length) return unresolved("not_a_mint");
+  if (candidates.length !== 1) return unresolved("conflicting_references");
+  const mint = candidates[0]!;
   if (!publicKey(mint)) return unresolved("invalid_address");
   const reads = input.identities.filter(r => r.mint === mint && r.readAtMs <= input.decisionAtMs);
   if (!reads.length) return unresolved("identity_unavailable");
