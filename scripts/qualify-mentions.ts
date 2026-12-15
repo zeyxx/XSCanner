@@ -5,6 +5,7 @@ import { parseGetXApiPage } from "../src/adapters/getxapi.js";
 import { parseGetAccountInfoBatch } from "../src/adapters/solana-rpc.js";
 import { qualifyMintAttribution, type MintIdentity, type MintReference } from "../src/collect/attribution.js";
 import { extractMintCandidates } from "../src/collect/reference-extraction.js";
+import { isMint } from "../src/measure.js";
 
 /**
  * X3 offline qualification of a stored GetXAPI advanced_search page (posts
@@ -12,7 +13,7 @@ import { extractMintCandidates } from "../src/collect/reference-extraction.js";
  * Each post's own text is the reference; account identity reads supply the
  * mint check. No network, no secret, no clock read beyond the records.
  *
- * Usage: npm run qualify:mentions -- <searchRawDir> <accountsRawDir|-> [decisionIso]
+ * Usage: npm run qualify:mentions -- <searchRawDir> <accountsRawDir[,dir...]|-> [decisionIso]
  */
 const [searchDir, accountsDir, decisionIso] = process.argv.slice(2);
 if (!searchDir || !accountsDir) {
@@ -21,15 +22,19 @@ if (!searchDir || !accountsDir) {
 const search = readCapturedResponse(searchDir, "getx");
 const identities: MintIdentity[] = [];
 let identitiesAtMs: number | null = null;
-if (accountsDir !== "-") {
-  const requests = JSON.parse(readFileSync(join(accountsDir, "requests.json"), "utf8")) as {
+const accountsDirs = accountsDir === "-" ? [] : accountsDir.split(",").filter(Boolean);
+const seenMints = new Set<string>();
+for (const dir of accountsDirs) {
+  const requests = JSON.parse(readFileSync(join(dir, "requests.json"), "utf8")) as {
     entries: Array<{ mint: string; name: string }>;
   };
   for (const entry of requests.entries) {
-    const captured = readCapturedResponse(accountsDir, entry.name);
+    if (seenMints.has(entry.mint)) continue;
+    const captured = readCapturedResponse(dir, entry.name);
     const read = parseGetAccountInfoBatch(captured.body, [entry.mint]).get(entry.mint) ?? { kind: "rejected" as const };
     const readAtMs = Date.parse(captured.receipt.receivedAt);
     identities.push({ mint: entry.mint, readAtMs, account: read });
+    seenMints.add(entry.mint);
     identitiesAtMs = Math.max(identitiesAtMs ?? 0, readAtMs);
   }
 }
@@ -68,6 +73,9 @@ const summary = {
   resolved,
   unresolvedReasons: reasons,
   identityReads: identities.length,
+  identitiesThatAreMints: identities.filter((i) => isMint(i.account)).length,
+  resolvedDistinctMints: new Set(rows.filter((r) => r.qualification.status === "resolved")
+    .map((r) => (r.qualification as { mint: string }).mint)).size,
   hasMore: page.hasMore,
 };
 const derived = {
@@ -75,7 +83,7 @@ const derived = {
   decisionAt: new Date(decisionAtMs).toISOString(),
   sources: {
     search: { directory: searchDir, sha256: search.receipt.sha256 },
-    accounts: accountsDir === "-" ? null : { directory: accountsDir, reads: identities.length },
+    accounts: accountsDirs.length ? { directories: accountsDirs, reads: identities.length } : null,
   },
   limitations: [
     "search result page is one provider page (~20 max), not the whole conversation space",
