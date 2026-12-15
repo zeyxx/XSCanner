@@ -19,6 +19,7 @@
     "probe:accounts": "node --import tsx scripts/read-mint-identities.ts",
     "qualify:x3b": "node --import tsx scripts/qualify-x3b.ts",
     "qualify:mentions": "node --import tsx scripts/qualify-mentions.ts",
+    "measure:mentions": "node --import tsx scripts/measure-mentions.ts",
     "compare:x": "node --import tsx scripts/compare-x.ts",
     "auth:status": "node --import tsx scripts/auth-status.ts",
     "replay:x": "node --import tsx scripts/replay-x.ts"
