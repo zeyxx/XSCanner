@@ -67,3 +67,49 @@ describe("X3 explicit-reference gate (synthetic, offline)", () => {
     expect(run([ref()],[identity()],Infinity)).toMatchObject({reason:"invalid_time"});
   });
 });
+
+describe("X3 Token-2022 parity (synthetic structural evidence)", () => {
+  const owner = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+  function account(data: Uint8Array): AccountRead {
+    return { kind: "account", owner, executable: false, data };
+  }
+  function base(length = 82): Uint8Array {
+    const data = new Uint8Array(length);
+    data[45] = 1;
+    if (length >= 166) data[165] = 1;
+    return data;
+  }
+  function tlv(type: number, length: number): Uint8Array {
+    const data = base(170 + length);
+    const view = new DataView(data.buffer);
+    view.setUint16(166, type, true);
+    view.setUint16(168, length, true);
+    return data;
+  }
+  it("accepts a Token-2022 base mint", () => {
+    expect(run([ref()], [identity(a,95,account(base()))])).toEqual(run());
+  });
+  it("accepts structurally valid mint-only extensions in either reference context", () => {
+    for (const data of [tlv(3,32),tlv(9,0),tlv(18,64)]) {
+      for (const method of ["same_post","same_thread"] as const) {
+        expect(run([ref(a,90,method)], [identity(a,95,account(data))])).toMatchObject({status:"resolved",mint:a,method});
+      }
+    }
+  });
+  it("rejects Token-2022 holding accounts and multisig", () => {
+    const holding = base(170); holding[165] = 2;
+    for (const data of [base(165),holding,base(355)])
+      expect(run([ref()], [identity(a,95,account(data))])).toMatchObject({reason:"not_a_mint"});
+  });
+  it("rejects malformed, account-only or unsupported extension layouts", () => {
+    const truncated = tlv(18,64).slice(0,-1);
+    const wrongLength = tlv(18,63);
+    for (const data of [truncated,wrongLength,tlv(2,8),tlv(65535,0),tlv(16,0)])
+      expect(run([ref()], [identity(a,95,account(data))])).toMatchObject({reason:"not_a_mint"});
+  });
+  it("does not bypass conflicting references or future reads for Token-2022", () => {
+    const acc = account(tlv(18,64));
+    expect(run([ref(a),ref(b)],[identity(a,95,acc),identity(b)])).toMatchObject({reason:"conflicting_references"});
+    expect(run([ref()],[identity(a,101,acc)])).toMatchObject({reason:"identity_unavailable"});
+  });
+});
