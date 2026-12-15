@@ -26,6 +26,10 @@ export type AttributionResult =
 const time = (n: number) => Number.isSafeInteger(n) && n >= 0;
 
 /** Validate a canonical 32-byte base58 public-key representation. */
+export function isCanonicalPublicKey(s: string): boolean {
+  return publicKey(s);
+}
+
 function publicKey(s: string): boolean {
   const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s)) return false;
