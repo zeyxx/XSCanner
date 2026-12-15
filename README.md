@@ -39,7 +39,9 @@ npm run compare:x -- --dry-run
 npm run probe:getxapi -- --raw-retention-confirmed '<query>'
 npm run probe:xposts -- --raw-retention-confirmed '<id,id,...>'
 npm run probe:dexsymbols -- --raw-retention-confirmed '<mint,mint,...>'
-npm run qualify:x3b -- '<profiles-raw-dir>' '<posts-raw-dir>' '<tokens-raw-dir>' [decision-ISO]
+npm run qualify:x3b -- '<profiles-raw-dir>' '<posts-raw-dir>' '<tokens-raw-dir>' '<accounts-raw-dir|->' [decision-ISO]
+npm run probe:accounts -- --raw-retention-confirmed '<mint,mint,...>'
+npm run qualify:mentions -- '<search-raw-dir>' '<accounts-raw-dir|->' [decision-ISO]
 npm run replay:x -- '<evidence-directory>' '<response-name>' '<cutoff-ISO>'
 ```
 

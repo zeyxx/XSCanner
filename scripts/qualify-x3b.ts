@@ -1,26 +1,44 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readCapturedResponse } from "../src/experiment/raw-response.js";
 import { parseGetXApiBatchDetail } from "../src/adapters/getxapi.js";
-import { qualifyMintAttribution, type MintReference } from "../src/collect/attribution.js";
+import { parseGetAccountInfoBatch } from "../src/adapters/solana-rpc.js";
+import { qualifyMintAttribution, type MintIdentity, type MintReference } from "../src/collect/attribution.js";
 import { containsName, containsTicker, extractMintCandidates } from "../src/collect/reference-extraction.js";
+import { isMint } from "../src/measure.js";
 
 /**
  * X3-B offline qualification on real stored acquisitions.
  * Consumes verified raw bytes only: DexScreener profiles (declared social
  * links), GetXAPI batch detail (post text), DexScreener token metadata
- * (ticker/name). No network, no secret, no clock read beyond the records.
+ * (ticker/name) and optional Solana account raw reads (mint identity).
+ * No network, no secret, no clock read beyond the records.
  *
- * Usage: npm run qualify:x3b -- <profilesRawDir> <postsRawDir> <tokensRawDir> [decisionIso]
+ * Usage: npm run qualify:x3b -- <profilesRawDir> <postsRawDir> <tokensRawDir> <accountsRawDir|-> [decisionIso]
  */
-const [profilesDir, postsDir, tokensDir, decisionIso] = process.argv.slice(2);
-if (!profilesDir || !postsDir || !tokensDir) {
-  throw new Error("Usage: qualify:x3b -- <profilesRawDir> <postsRawDir> <tokensRawDir> [decisionIso]");
+const [profilesDir, postsDir, tokensDir, accountsDir, decisionIso] = process.argv.slice(2);
+if (!profilesDir || !postsDir || !tokensDir || !accountsDir) {
+  throw new Error("Usage: qualify:x3b -- <profilesRawDir> <postsRawDir> <tokensRawDir> <accountsRawDir|-> [decisionIso]");
 }
 const profiles = readCapturedResponse(profilesDir, "profiles");
 const postsRaw = readCapturedResponse(postsDir, "posts");
 const tokensRaw = readCapturedResponse(tokensDir, "tokens");
-const decisionAtMs = decisionIso ? Date.parse(decisionIso) : Date.parse(profiles.receipt.receivedAt);
+const identities: MintIdentity[] = [];
+let accountsDecisionAtMs: number | null = null;
+if (accountsDir !== "-") {
+  const requests = JSON.parse(readFileSync(join(accountsDir, "requests.json"), "utf8")) as {
+    entries: Array<{ mint: string; name: string }>;
+  };
+  for (const entry of requests.entries) {
+    const captured = readCapturedResponse(accountsDir, entry.name);
+    const read = parseGetAccountInfoBatch(captured.body, [entry.mint]).get(entry.mint) ?? { kind: "rejected" as const };
+    const readAtMs = Date.parse(captured.receipt.receivedAt);
+    identities.push({ mint: entry.mint, readAtMs, account: read });
+    accountsDecisionAtMs = Math.max(accountsDecisionAtMs ?? 0, readAtMs);
+  }
+}
+const decisionAtMs = decisionIso ? Date.parse(decisionIso)
+  : accountsDecisionAtMs ?? Date.parse(profiles.receipt.receivedAt);
 if (!Number.isFinite(decisionAtMs)) throw new Error("invalid decision time");
 
 const profileRows = (Array.isArray(profiles.body) ? profiles.body : []) as Array<Record<string, unknown>>;
@@ -69,7 +87,7 @@ for (const row of profileRows) {
       }
     }
     const allText = texts.map((t) => t.text).join("\n");
-    const qualification = qualifyMintAttribution({ decisionAtMs, references, identities: [] });
+    const qualification = qualifyMintAttribution({ decisionAtMs, references, identities });
     pairs.push({
       postId,
       mint,
@@ -110,7 +128,8 @@ const summary = {
   withTickerOrNameEvidence: available.filter((p) => (p.tickerEvidence || p.nameEvidence) && !(p.mintCandidates as string[]).length).length,
   noTextEvidence: available.filter((p) => !p.tickerEvidence && !p.nameEvidence).length,
   resolved: pairs.filter((p) => (p.qualification as { status?: string } | undefined)?.status === "resolved").length,
-  identityReads: 0,
+  identityReads: identities.length,
+  identitiesThatAreMints: identities.filter((i) => isMint(i.account)).length,
 };
 const derived = {
   schema: "x3b-qualification-v1",
@@ -119,10 +138,13 @@ const derived = {
     profiles: { directory: profilesDir, sha256: profiles.receipt.sha256 },
     posts: { directory: postsDir, sha256: postsRaw.receipt.sha256 },
     tokens: { directory: tokensDir, sha256: tokensRaw.receipt.sha256 },
+    accounts: accountsDir === "-" ? null : { directory: accountsDir, reads: identities.length },
   },
   limitations: [
     "social link declared by token metadata is not evidence that the post mentions the token",
-    "no on-chain mint identity read in this cycle; a candidate mint would end unresolved/identity_unavailable",
+    accountsDir === "-"
+      ? "no on-chain mint identity read supplied; a candidate mint ends unresolved/identity_unavailable"
+      : "account identity reads postdate the profiles snapshot and the post creation; readAt is the RPC receipt time, not the original alert time",
     "one recent profiles page, not a representative sample of the market",
   ],
   summary,

@@ -38,7 +38,27 @@ export async function captureRawResponse(
   dir: string, name: string, url: string, headers: HeadersInit,
   fetcher: typeof fetch = fetch,
 ): Promise<RawReceipt> {
+  return captureRawRequest(dir, name, url, headers, {}, fetcher);
+}
+
+export type RawRequest = { method?: "GET" | "POST"; body?: string };
+
+/** Same guarantees as captureRawResponse, for read-only GET or POST queries
+ * whose request body carries only public identifiers. */
+export async function captureRawRequest(
+  dir: string, name: string, url: string, headers: HeadersInit,
+  request: RawRequest = {}, fetcher: typeof fetch = fetch,
+): Promise<RawReceipt> {
   const u = new URL(url);
+  const credentials = [...new Headers(headers).entries()]
+    .filter(([k])=>/authorization|api[-_]?key|cookie|secret/i.test(k))
+    .map(([k,v])=>k==="authorization" ? v.replace(/^[^ ]+ +/,"") : v)
+    .filter(Boolean);
+  if (request.body !== undefined && credentials.some(c=>request.body!.includes(c)))
+    throw new Error("unsafe request body");
+  const method = request.method ?? "GET";
+  if (method === "GET" && request.body !== undefined) throw new Error("unsafe request body");
+  if (method === "POST" && typeof request.body !== "string") throw new Error("missing request body");
   if (u.protocol !== "https:" || u.username || u.password ||
       [...u.searchParams.entries()].some(([k,v])=>{
         if(k==="token" && u.hostname==="pro-api.coingecko.com" &&
@@ -51,10 +71,18 @@ export async function captureRawResponse(
   const receiptPath = pathFor(dir,name,".receipt.json");
   const bodyPath = pathFor(dir,name,".body");
   const startedAt = new Date().toISOString();
-  save(attemptPath, JSON.stringify({schema:"http-raw-v1",url,startedAt}));
+  const bodySha256 = typeof request.body === "string"
+    ? hash(Buffer.from(request.body, "utf8")) : null;
+  save(attemptPath, JSON.stringify({
+    schema:"http-raw-v1",url,startedAt,
+    ...(method !== "GET" ? {method, requestBytes: Buffer.byteLength(request.body!, "utf8"), requestSha256: bodySha256} : {}),
+  }));
   let status = 0, bytes: Buffer | null = null, reason: string | null = null;
   try {
-    const response = await fetcher(url,{headers,redirect:"error",signal:AbortSignal.timeout(15000)});
+    const response = await fetcher(url,{
+      method, headers, ...(typeof request.body === "string" ? {body: request.body} : {}),
+      redirect:"error",signal:AbortSignal.timeout(15000),
+    });
     status = response.status;
     if (!response.ok) {
       await response.body?.cancel();

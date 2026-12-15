@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {mkdtempSync, readFileSync, writeFileSync, rmSync, statSync, chmodSync, existsSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {captureRawResponse,readCapturedJson} from "../src/experiment/raw-response.js";
+import {captureRawResponse,captureRawRequest,readCapturedJson} from "../src/experiment/raw-response.js";
 const dirs:string[]=[];
 function dir(){const d=mkdtempSync(join(tmpdir(),"raw-first-test-"));dirs.push(d);return d;}
 afterEach(()=>{for(const d of dirs.splice(0))rmSync(d,{recursive:true,force:true});});
@@ -65,5 +65,26 @@ describe("raw-first HTTP acquisition (mocked, no network)",()=>{
     await captureRawResponse(d,"a",url,auth,f);
     await expect(captureRawResponse(d,"a",url,auth,f)).rejects.toThrow();
     expect(f).toHaveBeenCalledTimes(1);
+  });
+  it("posts a public request body, records only its digest and rejects credential echoes in it", async()=>{
+    const d=dir(),f=vi.fn<typeof fetch>().mockResolvedValue(new Response('[{"jsonrpc":"2.0","id":1,"result":{"value":null}}]'));
+    const body='[{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["mint",{"encoding":"base64"}]}]';
+    const r=await captureRawRequest(d,"a","https://rpc.example.test",{ "content-type":"application/json" },{method:"POST",body},f);
+    expect(r.status).toBe(200);
+    const call=f.mock.calls[0];
+    expect(call[1]?.method).toBe("POST");
+    expect(call[1]?.body).toBe(body);
+    const attempt=readFileSync(join(d,"a.attempt.json"),"utf8");
+    expect(JSON.parse(attempt)).toMatchObject({method:"POST",requestBytes:Buffer.byteLength(body)});
+    expect(attempt).not.toContain("getAccountInfo");
+    expect(JSON.parse(attempt).requestSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(readCapturedJson(d,"a")).toEqual([{jsonrpc:"2.0",id:1,result:{value:null}}]);
+  });
+  it("refuses a POST body carrying a credential or a GET with a body", async()=>{
+    const d=dir(),f=vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+    await expect(captureRawRequest(d,"a",url,auth,{method:"POST",body:'{"x":"synthetic-key"}'},f)).rejects.toThrow(/body/);
+    await expect(captureRawRequest(d,"b",url,auth,{method:"GET",body:"{}"},f)).rejects.toThrow(/body/);
+    await expect(captureRawRequest(d,"c",url,auth,{method:"POST"},f)).rejects.toThrow(/body/);
+    expect(f).not.toHaveBeenCalled();
   });
 });
