@@ -1,3 +1,4 @@
+import {requireXCredential} from "../src/experiment/x-credentials.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { buildGetXApiSearchUrl, parseGetXApiPage, summarizeGetXApiPage } from "../src/adapters/getxapi.js";
 import { buildXCountsUrl, parseXCountsPage, summarizeXCountsBeforeCutoff } from "../src/adapters/x-counts.js";
@@ -54,11 +55,8 @@ const sample = candidates.filter((_, i) => i % step === 0).slice(0, limit);
 
 console.log(`complete mints: ${complete.length}  already compared: ${already.size}  planned: ${sample.length}`);
 console.log(`OPERATOR-ATTESTED price ceilings, estimated maximum: ${plan.estimatedMaxUsd?.toFixed(6)}; actual provider billing is NOT verifiable here.`);
-const getxKey = process.env.GETXAPI_KEY;
-const xBearer = process.env.X_API_BEARER_TOKEN;
-if (!getxKey || !xBearer) {
-  throw new Error("Live --execute needs two current provider credentials; never reuse exposed keys.");
-}
+const getxKey = requireXCredential("GETXAPI_KEY");
+const xBearer = requireXCredential("X_API_BEARER_TOKEN");
 const evidenceDir = createRawRun("x-comparison");
 console.log("Private raw evidence:", evidenceDir);
 process.umask(0o077);

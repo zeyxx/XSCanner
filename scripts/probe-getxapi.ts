@@ -1,3 +1,4 @@
+import {requireXCredential} from "../src/experiment/x-credentials.js";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { createRawRun, captureRawResponse, readCapturedJson } from "../src/experiment/raw-response.js";
 import { buildGetXApiSearchUrl, parseGetXApiPage, summarizeGetXApiPage } from "../src/adapters/getxapi.js";
@@ -17,8 +18,7 @@ const queryArg = args[1];
 const cutoffArg = args[2];
 const cutoffMs = cutoffArg ? Date.parse(cutoffArg) : undefined;
 if (cutoffMs !== undefined && !Number.isFinite(cutoffMs)) throw new Error("Invalid cutoff");
-const key = process.env.GETXAPI_KEY;
-if (!key) throw new Error("GETXAPI_KEY is not set.");
+const key = requireXCredential("GETXAPI_KEY");
 const url = buildGetXApiSearchUrl(queryArg, { product: "Latest" });
 const evidenceDir = createRawRun("getx-probe");
 console.log("Private raw evidence:", evidenceDir);

@@ -13,8 +13,10 @@
     "summary": "node --import tsx scripts/summarize-alerts.ts",
     "prices": "node --import tsx scripts/track-prices.ts",
     "analyze": "node --import tsx scripts/analyze-prices.ts",
-    "probe:getxapi": "node --env-file=.env --import tsx scripts/probe-getxapi.ts",
-    "compare:x": "node --import tsx scripts/compare-x.ts"
+    "probe:getxapi": "node --import tsx scripts/probe-getxapi.ts",
+    "compare:x": "node --import tsx scripts/compare-x.ts",
+    "auth:status": "node --import tsx scripts/auth-status.ts",
+    "replay:x": "node --import tsx scripts/replay-x.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
