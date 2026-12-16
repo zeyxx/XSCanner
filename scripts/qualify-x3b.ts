@@ -37,8 +37,15 @@ if (accountsDir !== "-") {
     accountsDecisionAtMs = Math.max(accountsDecisionAtMs ?? 0, readAtMs);
   }
 }
-const decisionAtMs = decisionIso ? Date.parse(decisionIso)
-  : accountsDecisionAtMs ?? Date.parse(profiles.receipt.receivedAt);
+// Default decision = newest known record (same rule as qualify:mentions), so
+// later posts or reads are not silently excluded as future evidence.
+const knownTimes = [
+  accountsDecisionAtMs,
+  Date.parse(profiles.receipt.receivedAt),
+  Date.parse(postsRaw.receipt.receivedAt),
+  Date.parse(tokensRaw.receipt.receivedAt),
+].filter((t): t is number => Number.isFinite(t));
+const decisionAtMs = decisionIso ? Date.parse(decisionIso) : knownTimes.length ? Math.max(...knownTimes) : NaN;
 if (!Number.isFinite(decisionAtMs)) throw new Error("invalid decision time");
 
 const profileRows = (Array.isArray(profiles.body) ? profiles.body : []) as Array<Record<string, unknown>>;
@@ -134,6 +141,7 @@ const summary = {
 const derived = {
   schema: "x3b-qualification-v1",
   decisionAt: new Date(decisionAtMs).toISOString(),
+  decisionSource: decisionIso ? "explicit" : "latest_record",
   sources: {
     profiles: { directory: profilesDir, sha256: profiles.receipt.sha256 },
     posts: { directory: postsDir, sha256: postsRaw.receipt.sha256 },

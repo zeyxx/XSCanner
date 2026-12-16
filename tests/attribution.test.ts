@@ -18,7 +18,7 @@ const run = (references: MintReference[] = [ref()], identities: MintIdentity[] =
 
 describe("X3 explicit-reference gate (synthetic, offline)", () => {
   it("binds a direct reference to the existing structural mint check", () => {
-    expect(run()).toEqual({status:"resolved",mint:a,method:"same_post",availableAtMs:95});
+    expect(run()).toEqual({status:"resolved",mint:a,method:"same_post",availableAtMs:95,identityReadAtMs:95,identityKnownBeforeReference:false});
   });
   it("keeps thread attribution distinct", () => {
     expect(run([ref(a,98,"same_thread")])).toMatchObject({status:"resolved",method:"same_thread",availableAtMs:98});
@@ -121,7 +121,7 @@ describe("X3 identity-proven non-mint candidates (synthetic, offline)", () => {
       decisionAtMs: 100,
       references: [ref(a, 90, "same_post"), ref(b, 90, "same_post")],
       identities: [identity(b, 95, wallet()), identity(a, 96)],
-    })).toEqual({ status: "resolved", mint: a, method: "same_post", availableAtMs: 96 });
+    })).toEqual({ status: "resolved", mint: a, method: "same_post", availableAtMs: 96, identityReadAtMs: 96, identityKnownBeforeReference: false });
   });
   it("keeps ambiguity when two real mints remain alongside a wallet", () => {
     const c = "11111111111111111111111111111114";
@@ -149,5 +149,33 @@ describe("X3 identity-proven non-mint candidates (synthetic, offline)", () => {
       references: [ref(a), ref(b)],
       identities: [identity(a), identity(b, 95, { kind: "rejected" })],
     })).toMatchObject({ reason: "conflicting_references" });
+  });
+});
+
+describe("X3 identity provenance flag (synthetic, offline)", () => {
+  it("reports identityKnownBeforeReference=true when the read precedes the reference", () => {
+    expect(qualify({ decisionAtMs: 100, references: [ref(a, 90)], identities: [identity(a, 80)] }))
+      .toEqual({ status: "resolved", mint: a, method: "same_post", availableAtMs: 90,
+        identityReadAtMs: 80, identityKnownBeforeReference: true });
+  });
+  it("reports identityKnownBeforeReference=false for a retroactive identity read", () => {
+    expect(qualify({ decisionAtMs: 100, references: [ref(a, 90)], identities: [identity(a, 95)] }))
+      .toEqual({ status: "resolved", mint: a, method: "same_post", availableAtMs: 95,
+        identityReadAtMs: 95, identityKnownBeforeReference: false });
+  });
+  it("uses the chosen method's earliest reference for the flag", () => {
+    // Read at 85 precedes the same_post reference at 95 (chosen method), even
+    // though a same_thread reference from 80 exists earlier.
+    const result = qualify({ decisionAtMs: 100, references: [ref(a, 95, "same_post"), ref(a, 80, "same_thread")],
+      identities: [identity(a, 85)] });
+    expect(result).toMatchObject({ status: "resolved", method: "same_post", availableAtMs: 95,
+      identityReadAtMs: 85, identityKnownBeforeReference: true });
+  });
+  it("ties the flag to the identity read actually used at the decision cutoff", () => {
+    const later = identity(a, 98);
+    expect(qualify({ decisionAtMs: 100, references: [ref(a, 90)], identities: [identity(a, 80), later] }))
+      .toMatchObject({ status: "resolved", identityReadAtMs: 98, identityKnownBeforeReference: false });
+    expect(qualify({ decisionAtMs: 90, references: [ref(a, 90)], identities: [identity(a, 80), later] }))
+      .toMatchObject({ status: "resolved", identityReadAtMs: 80, identityKnownBeforeReference: true });
   });
 });

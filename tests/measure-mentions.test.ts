@@ -27,7 +27,7 @@ function post(overrides: Partial<ResolvedPost> = {}): ResolvedPost {
 describe("measure-mentions pure helpers (deterministic, offline)", () => {
   it("median: odd, even and empty inputs", () => {
     expect(median([30, 10, 20])).toBe(20);
-expect(median([10, 20])).toBe(15);
+    expect(median([10, 20])).toBe(15);
     expect(median([])).toBeNull();
     expect(median([7])).toBe(7);
   });

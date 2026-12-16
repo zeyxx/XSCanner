@@ -203,17 +203,29 @@ function main(): void {
   const searchDirs = searchArg.split(",").filter(Boolean);
   const accountsDirs = accountsArg === "-" ? [] : accountsArg.split(",").filter(Boolean);
 
-  const alertsPath =
-    alertsArg && alertsArg !== "-" ? alertsArg : alertsArg === "-" ? null : (process.env.XSCANNER_ALERT_ARCHIVE ?? null);
+  const alertsPath = !alertsArg
+    ? (process.env.XSCANNER_ALERT_ARCHIVE ?? null)
+    : alertsArg === "-"
+      ? null
+      : alertsArg.startsWith("env:")
+        ? (() => {
+            const name = alertsArg.slice(4);
+            const value = process.env[name];
+            if (!value) throw new Error(`alert archive: environment variable ${name} is not set`);
+            return value;
+          })()
+        : alertsArg;
   const alertArchive = alertsPath ? loadAlertArchive(alertsPath) : null;
 
   const { identities, identitiesAtMs } = loadIdentities(accountsDirs);
 
   const resolved: ResolvedPost[] = [];
+  const pendingQualifications: Array<{ tweet: GetXApiTweet; references: MintReference[]; sourceDir: string }> = [];
   const unresolvedReasons: Record<string, number> = {};
   let tweetsReturned = 0;
   let searchReceivedAtMs: number | null = null;
   const seenPostMint = new Set<string>();
+  let resolvedWithRetroactiveIdentity = 0;
   let duplicateOccurrencesRemoved = 0;
 
   for (const dir of searchDirs) {
@@ -221,9 +233,6 @@ function main(): void {
     searchReceivedAtMs = Math.max(searchReceivedAtMs ?? 0, Date.parse(search.receipt.receivedAt));
     const page = parseGetXApiPage(search.body);
     tweetsReturned += page.tweets.length;
-    // Decision time is needed before qualifying any page; resolve it lazily
-    // after all search receipts are known is not possible in one pass, so the
-    // cutoff is fixed up-front below via a pre-pass over receipts.
     for (const tweet of page.tweets) {
       const candidates = extractMintCandidates(tweet.text);
       const references: MintReference[] =
@@ -234,9 +243,8 @@ function main(): void {
     }
   }
 
-  const decisionAtMs = decisionIso
-    ? Date.parse(decisionIso)
-    : (identitiesAtMs ?? searchReceivedAtMs ?? NaN);
+  const knownTimes = [identitiesAtMs, searchReceivedAtMs].filter((t): t is number => t !== null);
+  const decisionAtMs = decisionIso ? Date.parse(decisionIso) : knownTimes.length ? Math.max(...knownTimes) : NaN;
   if (!Number.isFinite(decisionAtMs)) throw new Error("invalid decision time");
 
   for (const { tweet, references, sourceDir } of pendingQualifications) {
@@ -251,6 +259,7 @@ function main(): void {
       continue;
     }
     seenPostMint.add(key);
+    if (!qualification.identityKnownBeforeReference) resolvedWithRetroactiveIdentity += 1;
     resolved.push(toResolvedPost(tweet, qualification.mint, sourceDir));
   }
 
@@ -269,6 +278,7 @@ function main(): void {
     identityReads: identities.length,
     identitiesThatAreMints: identities.filter((i) => isMint(i.account)).length,
     resolvedDistinctMints: resolvedMintSet.size,
+    resolvedWithRetroactiveIdentity,
     alertArchiveRows: alertArchive?.rows ?? null,
     alertArchiveDistinctMints: alertArchive?.distinctMints ?? null,
     resolvedMintsWithAlertMatch: alertArchive
@@ -283,6 +293,7 @@ function main(): void {
   const derived = {
     schema: "measure-mentions-v1",
     decisionAt: new Date(decisionAtMs).toISOString(),
+    decisionSource: decisionIso ? "explicit" : "latest_record",
     sources: {
       searchDirectories: searchDirs,
       accountsDirectories: accountsDirs.length ? accountsDirs : null,
@@ -303,7 +314,7 @@ function main(): void {
     limitations: [
       "one stored provider page per query (~20 posts max), not the whole conversation space",
       "queries were built per ticker/mint, so candidate presence is expected by construction; not a representative sample",
-      "account identity reads postdate the tweets; decision time is the latest identity read (or explicit DECISION_ISO)",
+      "identity reads may postdate the reference; resolvedWithRetroactiveIdentity counts resolved posts whose identity read happened after the post; default decision time is the newest record among search and identity receipts (or explicit DECISION_ISO)",
       "alert join is exact-string on mint only; tickers/names are not present in the alert archive, so homonyms cannot be joined or excluded",
       "like/follower counts are those stored in the captured pages, frozen at capture time",
     ],
@@ -333,14 +344,6 @@ function main(): void {
     );
   }
 }
-
-// Collected during the receipt pre-pass so the decision cutoff is fixed before
-// any qualification runs (mirrors qualify:mentions' single decision time).
-const pendingQualifications: Array<{
-  tweet: GetXApiTweet;
-  references: MintReference[];
-  sourceDir: string;
-}> = [];
 
 const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMain) main();

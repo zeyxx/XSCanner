@@ -38,7 +38,11 @@ for (const dir of accountsDirs) {
     identitiesAtMs = Math.max(identitiesAtMs ?? 0, readAtMs);
   }
 }
-const decisionAtMs = decisionIso ? Date.parse(decisionIso) : identitiesAtMs ?? Date.parse(search.receipt.receivedAt);
+const searchReceivedAtMs = Date.parse(search.receipt.receivedAt);
+// Default decision = newest known record, so a post newer than the latest
+// identity read is not silently dropped as "future". Pass decisionIso to
+// evaluate as of any other instant.
+const decisionAtMs = decisionIso ? Date.parse(decisionIso) : Math.max(identitiesAtMs ?? 0, searchReceivedAtMs);
 if (!Number.isFinite(decisionAtMs)) throw new Error("invalid decision time");
 
 const page = parseGetXApiPage(search.body);
@@ -81,14 +85,16 @@ const summary = {
 const derived = {
   schema: "x3-mentions-v1",
   decisionAt: new Date(decisionAtMs).toISOString(),
+  decisionSource: decisionIso ? "explicit" : "latest_record",
   sources: {
     search: { directory: searchDir, sha256: search.receipt.sha256 },
     accounts: accountsDirs.length ? { directories: accountsDirs, reads: identities.length } : null,
   },
   limitations: [
     "search result page is one provider page (~20 max), not the whole conversation space",
-    "account identity reads postdate the tweets; readAtMs is the RPC receipt time",
+    "identity reads may postdate the reference; qualification.identityKnownBeforeReference says whether the identity was read at or before the reference existed (identityReadAtMs is the read time used)",
     "posts were retrieved by querying a mint address, so candidate presence is expected by construction",
+    "default decision time is the newest record among the search receipt and the identity receipts; pass decisionIso to evaluate as of another instant",
   ],
   summary,
   rows,

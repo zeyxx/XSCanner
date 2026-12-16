@@ -19,7 +19,8 @@ export type MintIdentity = {
 };
 
 export type AttributionResult =
-  | { status: "resolved"; mint: string; method: MintReference["method"]; availableAtMs: number }
+  | { status: "resolved"; mint: string; method: MintReference["method"]; availableAtMs: number;
+      identityReadAtMs: number; identityKnownBeforeReference: boolean }
   | { status: "unresolved"; reason: "invalid_time" | "no_explicit_reference" |
       "conflicting_references" | "identity_unavailable" | "not_a_mint" | "invalid_address" };
 
@@ -80,5 +81,9 @@ export function qualifyMintAttribution(input: {
   // Prefer direct evidence, without letting it override a conflicting address.
   const method = refs.some(r => r.method === "same_post") ? "same_post" : "same_thread";
   const first = Math.min(...refs.filter(r => r.method === method).map(r => r.availableAtMs));
-  return { status: "resolved", mint, method, availableAtMs: Math.max(first, latest) };
+  // `latest` is when the identity evidence was read; `first` is when the
+  // reference existed. A read after the reference is a retroactive identity:
+  // valid at decision time, but it was not known when the reference appeared.
+  return { status: "resolved", mint, method, availableAtMs: Math.max(first, latest),
+    identityReadAtMs: latest, identityKnownBeforeReference: latest <= first };
 }
