@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildGetXApiSearchUrl, parseGetXApiPage, summarizeGetXApiPage } from "../src/adapters/getxapi.js";
+import {
+  buildGetXApiBatchDetailUrl,
+  buildGetXApiSearchUrl,
+  parseGetXApiBatchDetail,
+  parseGetXApiPage,
+  summarizeGetXApiPage,
+} from "../src/adapters/getxapi.js";
 
 describe("getxapi adapter", () => {
   it("builds advanced_search URL with Latest default and optional cursor", () => {
@@ -49,5 +55,52 @@ describe("getxapi adapter", () => {
       uniqueAuthorsBeforeCutoff: 1,
       hasMore: true,
     });
+  });
+
+  it("builds a batch detail URL and rejects non-numeric or oversized id sets", () => {
+    expect(buildGetXApiBatchDetailUrl(["2132869082420592973", "2132869082420592973", "2132861404055212316"])).toBe(
+      "https://api.getxapi.com/twitter/tweet/batch_detail?tweet_ids=2132869082420592973%2C2132861404055212316",
+    );
+    expect(() => buildGetXApiBatchDetailUrl([])).toThrow(/count/);
+    expect(() => buildGetXApiBatchDetailUrl(Array.from({ length: 101 }, (_, i) => String(i + 1)))).toThrow(/count/);
+    expect(() => buildGetXApiBatchDetailUrl(["abc"])).toThrow(/id/);
+  });
+
+  it("parses batch detail posts and reports missing ids separately", () => {
+    const parsed = parseGetXApiBatchDetail({
+      status: "success",
+      data: {
+        tweets: [
+          {
+            id: "2019264360682778716",
+            text: "hello $MEME",
+            createdAt: "Thu Feb 05 04:18:34 +0000 2026",
+            likeCount: 12,
+            replyCount: 1,
+            retweetCount: 2,
+            quoteCount: 0,
+            conversationId: "2019199325365227607",
+            inReplyToId: "2019199325365227607",
+            author: { id: "44196397", userName: "alice" },
+            quoted_tweet: null,
+          },
+          { id: "not-numeric", text: "dropped" },
+        ],
+        not_found: ["1999999999999999999", 42],
+      },
+    });
+    expect(parsed.notFound).toEqual(["1999999999999999999"]);
+    expect(parsed.posts).toHaveLength(1);
+    expect(parsed.posts[0]).toMatchObject({
+      id: "2019264360682778716",
+      authorId: "44196397",
+      authorHandle: "alice",
+      conversationId: "2019199325365227607",
+      inReplyToId: "2019199325365227607",
+      quotedId: null,
+      likeCount: 12,
+      text: "hello $MEME",
+    });
+    expect(parsed.posts[0]!.createdAtMs).toBe(Date.parse("2026-02-05T04:18:34Z"));
   });
 });

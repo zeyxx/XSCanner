@@ -8,7 +8,7 @@ const LIVE = [
   "--official-usd-per-request", "0.005000",
   "--getx-usd-per-request", "0.001000",
   "--pricing-reviewed-at", "2026-11-22",
-  "--spending-cap-confirmed",
+  "--spending-cap-confirmed", "--raw-retention-confirmed",
 ];
 
 describe("paid comparison admission (no network or real credentials)", () => {
@@ -24,6 +24,8 @@ describe("paid comparison admission (no network or real credentials)", () => {
   it("requires explicit execution, reviewed pricing and provider-side caps", () => {
     expect(() => planComparison(["--execute", "--limit", "2"], NOW)).toThrow(/spending caps/);
     expect(() => planComparison(LIVE.filter(v => v !== "--spending-cap-confirmed"), NOW)).toThrow(/spending caps/);
+    expect(() => planComparison(LIVE.filter(v => v !== "--raw-retention-confirmed"), NOW)).toThrow(/retention rights/);
+    expect(() => planComparison(["--raw-retention-confirmed"], NOW)).toThrow(/without --execute/);
     expect(() => planComparison([...LIVE, "--dry-run"], NOW)).toThrow(/Cannot combine/);
     expect(() => planComparison(["--limit", "2", "--max-usd", "1"], NOW)).toThrow(/without --execute/);
   });

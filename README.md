@@ -29,6 +29,26 @@ How CoinGecko is intended to be used: the candidate builds an explicit Solana po
 
 **Collection behavior changed:** the subscriber collector now defaults to dry-run. A separately authorized pilot uses a single WebSocket, 10 minutes / 50 projected records / 1 MiB maximum, no reconnect, a private `~/.config/xscanner/model-alert.key` file (not an environment variable), and explicit `--execute --rights-confirmed`. The latter flag is an operator attestation, not a legal check. The real pilot has not been run. Never share credentials or private data in GitHub. Application-level record limits do not establish a hard process-memory bound.
 
+## Research CLI — acquire once, replay offline (local candidate, 2026-12-15)
+
+From the repository root, reuse the existing npm commands rather than issuing ad-hoc provider requests:
+
+```sh
+npm run auth:status
+npm run compare:x -- --dry-run
+npm run probe:getxapi -- --raw-retention-confirmed '<query>'
+npm run probe:xposts -- --raw-retention-confirmed '<id,id,...>'
+npm run probe:dexsymbols -- --raw-retention-confirmed '<mint,mint,...>'
+npm run qualify:x3b -- '<profiles-raw-dir>' '<posts-raw-dir>' '<tokens-raw-dir>' '<accounts-raw-dir|->' [decision-ISO]
+npm run probe:accounts -- --raw-retention-confirmed '<mint,mint,...>'
+npm run qualify:mentions -- '<search-raw-dir>' '<accounts-raw-dir[,dir...]|->' [decision-ISO]
+npm run replay:x -- '<evidence-directory>' '<response-name>' '<cutoff-ISO>'
+```
+
+The first two commands make no network requests. The third is a live one-page request: execute only after confirming current provider terms, allowed retention and cost. It saves the complete permitted response before analysis and reports the evidence directory. The fourth command reads the stored body and receipt, verifies integrity, and recomputes existing GetXAPI or official X counts summaries without credentials or network. A publication timestamp is not evidence that a post was available at an earlier trading decision.
+
+For X credentials, the common resolver checks explicitly supplied environment variables, the private workstation file `~/.config/xscanner/.env` (shared across worktrees), then the existing repository-local `.env`. Conflicting local values fail closed. Local files must be owned by the user, non-symlinked and mode 0600 or 0400. Use the existing `.env.example` variable names: `X_API_BEARER_TOKEN` and `GETXAPI_KEY`. No automatic migration or secret output. The status command reports presence/source, not provider validity. To configure once, use a local editor on the private file; do not put real keys in Git or command arguments. CoinGecko's existing system-keyring mechanism and TrenchScanner's separate partner credential are unchanged.
+
 ## Historical status
 
 Observed 2026-11-12 (`npx vitest run`, `npx tsc --noEmit`):

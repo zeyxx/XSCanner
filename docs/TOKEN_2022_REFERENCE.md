@@ -1,6 +1,6 @@
 # X0 — Token-2022 reference-differential plan (offline)
 
-Status: **reference mapping implemented; independent runtime differential NOT RUN**.
+Status: **reference mapping implemented; structural parity 37 fixtures + 36 accounts; official Rust decoder differential executed 2026-12-16 on 41 retained accounts (39 mints, 2 wallets) → 41/41 agreement** (`spl-token-2022` 12.0.0 + `spl-token` 9.0.0, see the executed note below).
 Checked 2026-11-22 against
 [solana-program/token-2022 interface v4.0.0 Rust sources](https://docs.rs/spl-token-2022-interface/4.0.0/src/spl_token_2022_interface/extension/mod.rs.html),
 particularly `ExtensionType::get_account_type`,
@@ -22,6 +22,17 @@ This is a static inspection of a published source; it is not a receipt of a live
   5. NonTransferable (9) with ConfidentialTransferMint (4) requires ConfidentialMintBurn (24).
 
 Countertests in `tests/measure.test.ts` are **locally synthesized TLV bytes**, not extracted from mainnet and not decoded/accepted by the official Rust library. A positive structural test must not be read as proof of valid packed extension values. Some of the combination-rejection tests intentionally use zero-length mock values solely to isolate the type-set check.
+
+## Oracle differential executed (2026-12-16, offline, scratch project outside the repo)
+
+- Oracle: `spl-token-2022` 12.0.0 (`StateWithExtensions::<Mint>::unpack` + `BaseStateWithExtensions::get_extension_types`) and `spl-token` 9.0.0 (`Mint::unpack`), built with `no-entrypoint` in `/home/user/.hermes/cache/scratch/spl-token-oracle` (Cargo project, not in this repo; cargo cache used network once to fetch the crates).
+- Input: the 5 retained identity raw directories (41 accounts: 39 mints — 1 classic SPL 82 B and 38 Token-2022 375–435 B, all with extension shape `["MetadataPointer", "TokenMetadata"]` — and 2 non-mint wallets).
+- Result: official verdicts 39 mint / 2 not_mint; `isMint` agrees on **41/41**, 0 disagreement.
+- Not covered: adversarial synthetic bytes against the official decoder (the 37 synthetic fixtures are only compared to the local reference decoder), extension payload semantics, and historical slots/versions.
+
+## Synthetic differential vs official decoder (2026-12-16)
+
+Same scratch oracle, 37 fixtures from `tests/token-2022-reference.test.ts` (11 accept / 26 reject; 35 account-kind serialized, 2 absent/rejected). Agreement **21/37**; all **16 discrepancies** are one-directional: official `StateWithExtensions::<Mint>::unpack` returns `Ok` where `isMint` fails closed. Categories: truncated TLV header/payload, trailing non-zero byte, unknown extension type, account-only extension on a Mint (`TransferFeeAmount`), duplicate extension, wrong fixed length (`MintCloseAuthority` 33, `MetadataPointer` 65, `NonTransferable` 1), invalid extension combinations (`16` alone, `1+4` without `16`, `24` alone, `25+10`, `9+4` without `24`, `1+4` + realloc zero byte), uninitialized sentinel followed by non-zero. For 4 of them `get_extension_types()` even returns `InvalidAccountData` after `unpack` succeeded, so `unpack().is_ok()` is structural only (base + account type + minimum length) and not a mint predicate; the rest pass `get_extension_types()` but still violate lengths/combinations/account-type applicability. **0** cases where `isMint` accepts and the official decoder rejects (real 41/41, synthetic 11/11 accepts). Conclusion: no change to `isMint`; it is strictly more conservative (fail-closed), and official `unpack` must not be used alone as a mint gate.
 
 ## Remaining independent oracle gate — OPEN
 
