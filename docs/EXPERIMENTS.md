@@ -296,3 +296,17 @@ Built a throwaway Cargo project outside the repo (`/home/user/.hermes/cache/scra
 ## C5 extension — synthetic fixtures vs official decoder (2026-12-16, scratch)
 
 Serialized the 37 synthetic fixtures of `tests/token-2022-reference.test.ts` (11 accept / 26 reject) and ran them through the scratch official oracle (`spl-token-2022` 12 `StateWithExtensions::<Mint>::unpack` + `spl-token` 9 `Mint::unpack`). Agreement 21/37. The 16 discrepancies are all one-directional: official `unpack` returns Ok where `isMint` is false (malformed TLV header/payload, trailing non-zero byte, unknown type, account-only extension on a Mint, duplicate extension, wrong fixed lengths, invalid combinations, sentinel followed by non-zero byte); four of them make `get_extension_types()` return `InvalidAccountData` after `unpack` succeeded. Zero cases where `isMint` accepts and official rejects (real accounts 41/41, synthetic accepts 11/11). Official `unpack` is structural only; `isMint` stays strictly fail-closed, no code change. Scratch artifacts: `fixtures.json`, `fixtures-official.jsonl` in `~/.hermes/cache/scratch/spl-token-oracle`. Spend $0.
+
+## Alert-archive-driven X3 sample (2026-12-16, 01:07–01:08Z)
+
+First sample picked from the alert archive itself instead of trending pages: the five mints with the most archive rows (`HzSce…pump` 60, `2rrg…pump` 34, `773RE…pump` 5, `3zJuf…pump` 4, `TELL…` 4; archive 36,065 rows). One RPC identity read each (`solana-accounts-5DncGs`: 4 Token-2022 + 1 classic SPL, all mints), one GetXAPI `advanced_search` per mint (5 × $0.001 = $0.005; one first attempt returned HTTP 429 — attempt kept, body absent — and succeeded on retry `getx-probe-8Q94ds`).
+
+| Mint | Alert rows | Alert window (UTC) | X pages found | Posts | Resolved | Authors | Median likes | Identity provenance |
+|---|---|---|---|---|---|---|---|---|
+| `HzSce…pump` | 60 | 14/10 21:20 | `getx-probe-cKFddC` | 0 | 0 | — | — | all retroactive |
+| `2rrg…pump` | 34 | 14/10 21:30 | `getx-probe-nTffsA` | 1 | 1 | 1 | 2 | retroactive |
+| `3zJuf…pump` | 4 | 18/10 10:16 → 01/12 05:45 | `getx-probe-6ogJLp` | 13 | 13 | 5 | 3 | retroactive |
+| `773RE…pump` | 5 | 26/11 13:08 → 01/12 00:27 | `getx-probe-8Q94ds` | 19 | 18 | 5 | 5 | retroactive |
+| `TELL…` | 4 | 27/11 17:41 → 01/12 05:39 | `getx-probe-yNmgm9` | 4 | 4 | 2 | 2.5 | retroactive |
+
+Totals: 37 posts, **36 resolved** (4 distinct mints), **1 `conflicting_references`** — post `2125998043921080417` (@HawkyTrade, 26/11) lists 20 candidate addresses in one tweet, one of them the known mint `773RE…` and 19 unknown: fails closed instead of guessing. First real multi-candidate conflict of the series. `measure:mentions` over the 5 pages: 4/4 resolved mints match the archive by exact mint, 47 alert rows linked; 36/36 resolved posts rest on retroactive identities (posts Oct–Nov, reads 16/12). Alert volume does not track X mentions here: the two heaviest alert mints (60 and 34) yield 0 and 1 post, while the three lighter ones yield 19, 13, 4. Timelines: `773RE…` posts start 1 minute before its first alert (26/11 13:07 vs 13:08) and stop 2 days before the last alert; `3zJuf…` and `TELL…` post windows sit inside their alert windows. Limits: one Latest page per mint (has_more true on all four non-empty pages), five mints only, retroactive identity reads, no claim of causality. Spend $0.005, cumulative $0.019.
