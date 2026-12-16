@@ -8,18 +8,29 @@ import { buildGetXApiSearchUrl, parseGetXApiPage, summarizeGetXApiPage } from ".
  * Stops after one page (never follows `next_cursor`). Preserves response bytes separately before writing parsed summary
  * to `data/getxapi-probe.jsonl` so we can verify payload shape and dashboard credit delta.
  *
- * Usage: npm run probe:getxapi -- --raw-retention-confirmed <mint_or_query> [cutoff_iso]
+ * Usage: npm run probe:getxapi -- --raw-retention-confirmed <mint_or_query> [cutoff_iso] [--cursor <next_cursor>]
+ * Each call costs one request; `--cursor` follows one explicit page only.
  */
 const args = process.argv.slice(2);
-if (args.length < 2 || args.length > 3 || args[0] !== "--raw-retention-confirmed" || !args[1] || args[1].startsWith("--")) {
-  throw new Error("Usage: npm run probe:getxapi -- --raw-retention-confirmed <mint_or_query> [cutoff_iso]");
+let cursor: string | undefined;
+const positional: string[] = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--cursor") {
+    cursor = args[++i];
+    if (!cursor) throw new Error("--cursor requires a value");
+    continue;
+  }
+  positional.push(args[i]!);
 }
-const queryArg = args[1];
-const cutoffArg = args[2];
+if (positional.length < 2 || positional.length > 3 || positional[0] !== "--raw-retention-confirmed" || !positional[1] || positional[1].startsWith("--")) {
+  throw new Error("Usage: probe:getxapi -- --raw-retention-confirmed <mint_or_query> [cutoff_iso] [--cursor <next_cursor>]");
+}
+const queryArg = positional[1];
+const cutoffArg = positional[2];
 const cutoffMs = cutoffArg ? Date.parse(cutoffArg) : undefined;
 if (cutoffMs !== undefined && !Number.isFinite(cutoffMs)) throw new Error("Invalid cutoff");
 const key = requireXCredential("GETXAPI_KEY");
-const url = buildGetXApiSearchUrl(queryArg, { product: "Latest" });
+const url = buildGetXApiSearchUrl(queryArg, { product: "Latest", ...(cursor ? { cursor } : {}) });
 const evidenceDir = createRawRun("getx-probe");
 console.log("Private raw evidence:", evidenceDir);
 const receipt = await captureRawResponse(evidenceDir,"getx",url,{Authorization:`Bearer ${key}`,accept:"application/json"});
@@ -37,6 +48,7 @@ appendFileSync(
     rawEvidence: { directory: evidenceDir, name:"getx" },
     query: queryArg,
     cutoffIso: cutoffArg ?? null,
+    cursor: cursor ?? null,
     status,
     summary,
     page,
