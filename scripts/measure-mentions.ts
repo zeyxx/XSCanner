@@ -136,19 +136,16 @@ export function summarizeResolvedPosts(
 
 function loadIdentities(accountsDirs: readonly string[]): { identities: MintIdentity[]; identitiesAtMs: number | null } {
   const identities: MintIdentity[] = [];
-  const seenMints = new Set<string>();
   let identitiesAtMs: number | null = null;
   for (const dir of accountsDirs) {
     const requests = JSON.parse(readFileSync(join(dir, "requests.json"), "utf8")) as {
       entries: Array<{ mint: string; name: string }>;
     };
     for (const entry of requests.entries) {
-      if (seenMints.has(entry.mint)) continue;
       const captured = readCapturedResponse(dir, entry.name);
       const read = parseGetAccountInfoBatch(captured.body, [entry.mint]).get(entry.mint) ?? { kind: "rejected" as const };
       const readAtMs = Date.parse(captured.receipt.receivedAt);
       identities.push({ mint: entry.mint, readAtMs, account: read });
-      seenMints.add(entry.mint);
       identitiesAtMs = Math.max(identitiesAtMs ?? 0, readAtMs);
     }
   }

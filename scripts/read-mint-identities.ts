@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createRawRun, captureRawRequest, readCapturedJson } from "../src/experiment/raw-response.js";
+import { createRawRun, captureRawRequest, readCapturedJson, assertCredentialFreeRpcUrl } from "../src/experiment/raw-response.js";
 import { buildGetAccountInfoBatch, parseGetAccountInfoBatch } from "../src/adapters/solana-rpc.js";
 
 /**
@@ -18,7 +18,7 @@ if (args.length < 2 || args.length > 4 || args[0] !== "--raw-retention-confirmed
   throw new Error("Usage: probe:accounts -- --raw-retention-confirmed <mint,mint,...> [rpcUrl] [gapMs]");
 }
 const mints = [...new Set(args[1].split(",").map((s) => s.trim()).filter(Boolean))];
-const rpcUrl = args[2] ?? "https://api.mainnet-beta.solana.com";
+const rpcUrl = assertCredentialFreeRpcUrl(args[2] ?? "https://api.mainnet-beta.solana.com");
 const gapMs = args[3] ? Number(args[3]) : 1200;
 if (!Number.isFinite(gapMs) || gapMs < 0) throw new Error("invalid gap");
 const evidenceDir = createRawRun("solana-accounts");

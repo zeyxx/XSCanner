@@ -179,3 +179,33 @@ describe("X3 identity provenance flag (synthetic, offline)", () => {
       .toMatchObject({ status: "resolved", identityReadAtMs: 80, identityKnownBeforeReference: true });
   });
 });
+
+describe("X3 review fixes: mixed reads, provenance, disambiguation time", () => {
+  const wallet = (): AccountRead => ({ kind: "account", owner: "11111111111111111111111111111111", executable: false, data: new Uint8Array(0) });
+  it("treats equally recent mint and non-mint reads as contradictory, not as non-mint", () => {
+    expect(qualify({ decisionAtMs: 100, references: [ref(a)], identities: [identity(a, 95), identity(a, 95, wallet())] }))
+      .toEqual({ status: "unresolved", reason: "identity_unavailable" });
+    expect(qualify({ decisionAtMs: 100, references: [ref(a, 90), ref(b, 90)],
+      identities: [identity(a, 95), identity(a, 95, wallet()), identity(b, 95)] }))
+      .toEqual({ status: "unresolved", reason: "conflicting_references" });
+  });
+  it("takes method and availability only from references to the resolved mint", () => {
+    const b = "11111111111111111111111111111113";
+    expect(qualify({ decisionAtMs: 100,
+      references: [ref(a, 80, "same_thread"), ref(b, 90, "same_post")],
+      identities: [identity(a, 85), identity(b, 90, wallet())] }))
+      .toEqual({ status: "resolved", mint: a, method: "same_thread", availableAtMs: 90,
+        identityReadAtMs: 85, identityKnownBeforeReference: false });
+  });
+  it("includes the reads that disambiguated other candidates in availableAtMs", () => {
+    expect(qualify({ decisionAtMs: 100, references: [ref(a, 90), ref(b, 90)],
+      identities: [identity(a, 80), identity(b, 95, wallet())] }))
+      .toEqual({ status: "resolved", mint: a, method: "same_post", availableAtMs: 95,
+        identityReadAtMs: 80, identityKnownBeforeReference: true });
+  });
+  it("uses the latest read as of the cutoff and does not resolve on an older valid read", () => {
+    expect(qualify({ decisionAtMs: 100, references: [ref(a)],
+      identities: [identity(a, 90), identity(a, 95, { kind: "rejected" })] }))
+      .toEqual({ status: "unresolved", reason: "identity_unavailable" });
+  });
+});

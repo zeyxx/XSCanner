@@ -327,3 +327,15 @@ Per-ticker pages of the 4-ticker homonymy sample, resolved posts grouped by mint
 | `$MAXING` (`getx-probe-B3iIUI`) | 20 | 5 | 12, 5, 1, 1, 1 | 60.0% |
 
 Total: 67 resolved posts over **17 distinct mints** for 4 tickers. Within a single page fetched at one time, a ticker maps to 3–6 distinct mints; a "majority mint wins" rule would misattribute between 10.5% (`$BITCAT`) and 62.5% (`$DOOM`) of the posts that carry an explicit contract address, and ticker-only posts (no address in the text) have no ground truth to measure against at all. Policy unchanged: ticker or name alone ⇒ abstain, dominance rule stays deferred. Zero spend.
+
+## Codex review findings applied (2026-12-16)
+
+Codex reviewed commit `9f796f8` of PR #12 and left 5 findings; all five were verified and fixed in code (no spend, offline only). Tests 189 → 194.
+
+1. **P1 mixed identity reads (attribution.ts).** Equally recent reads for one address that disagree (one mint account, one non-mint) returned `not_mint` and removed the candidate. Now mixed reads are `unknown` (fail-closed): a lone contradictory address gives `identity_unavailable`, and with another address it stays in the set so `conflicting_references` is returned. Same rule in the final `resolved` check (mixed → `identity_unavailable`, all non-mint → `not_a_mint`).
+2. **P2 reference provenance (attribution.ts).** `method` and the earliest reference were taken from all references, including a proven non-mint candidate's. Now only references with `r.mint === mint` are used for method, earliest time, and `identityKnownBeforeReference`.
+3. **P2 disambiguation availability (attribution.ts).** When resolving required proving another candidate non-mint, `availableAtMs` ignored that read's time. Now `availableAtMs = max(first own reference, own identity read, latest reads of excluded candidates)`.
+4. **P2 repeated identity reads (qualify-mentions.ts, measure-mentions.ts).** First-occurrence dedupe by mint discarded later reads of the same mint (directory order changed results). Dedupe removed; all reads are kept and the gate selects the latest at or before the decision cutoff.
+5. **P1 credential-bearing RPC paths (raw-response.ts, read-mint-identities.ts).** A `https://rpc.example/v2/<credential>` endpoint passed URL validation and was persisted in attempts/receipts/requests.json. Added `assertCredentialFreeRpcUrl`: https only, no userinfo, no query/hash, root path only; the accounts probe uses it. Providers that embed credentials in the path are now rejected for raw-first RPC reads.
+
+Regression on the stored pages after the fixes: `qualify:mentions` on `getx-probe-yCmLQl` still 3/3 resolved; `measure:mentions` on the 6-page corpus still 79 tweets / 72 resolved / 18 mints / 1 alert match.

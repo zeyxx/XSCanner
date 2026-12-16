@@ -56,13 +56,21 @@ export function qualifyMintAttribution(input: {
   // proves the address is a non-mint account (wallet, program, system account)
   // removes that address from the candidate set; unknown or contradictory
   // reads leave the address in place so ambiguity still fails closed.
+  const latestReadAt = (mint: string): number | null => {
+    const reads = input.identities.filter(r => r.mint === mint && r.readAtMs <= input.decisionAtMs);
+    return reads.length ? Math.max(...reads.map(r => r.readAtMs)) : null;
+  };
   const verdict = (mint: string): "mint" | "not_mint" | "unknown" => {
     const reads = input.identities.filter(r => r.mint === mint && r.readAtMs <= input.decisionAtMs);
     if (!reads.length) return "unknown";
     const latest = Math.max(...reads.map(r => r.readAtMs));
     const accounts = reads.filter(r => r.readAtMs === latest).map(r => r.account);
     if (accounts.some(a => a.kind !== "account")) return "unknown";
-    return accounts.some(a => !isMint(a)) ? "not_mint" : "mint";
+    const mints = accounts.filter(a => isMint(a)).length;
+    if (mints === accounts.length) return "mint";
+    if (mints === 0) return "not_mint";
+    // Equally recent reads that disagree (mint and non-mint) are contradictory: unknown.
+    return "unknown";
   };
   const declared = [...new Set(refs.map(r => r.mint))];
   const candidates = declared.filter(m => verdict(m) !== "not_mint");
@@ -73,17 +81,25 @@ export function qualifyMintAttribution(input: {
   const reads = input.identities.filter(r => r.mint === mint && r.readAtMs <= input.decisionAtMs);
   if (!reads.length) return unresolved("identity_unavailable");
   // Use only the latest read as of the cutoff. Conflicting equally recent
-  // reads fail closed rather than depending on input order.
+  // reads fail closed rather than depending on input order; mixed mint and
+  // non-mint accounts at the same instant are contradictory, not a verdict.
   const latest = Math.max(...reads.map(r => r.readAtMs));
   const accounts = reads.filter(r => r.readAtMs === latest).map(r => r.account);
   if (accounts.some(a => a.kind !== "account")) return unresolved("identity_unavailable");
-  if (accounts.some(a => !isMint(a))) return unresolved("not_a_mint");
-  // Prefer direct evidence, without letting it override a conflicting address.
-  const method = refs.some(r => r.method === "same_post") ? "same_post" : "same_thread";
-  const first = Math.min(...refs.filter(r => r.method === method).map(r => r.availableAtMs));
+  const mintReads = accounts.filter(a => isMint(a)).length;
+  if (mintReads === 0) return unresolved("not_a_mint");
+  if (mintReads !== accounts.length) return unresolved("identity_unavailable");
+  // Reference provenance comes only from references to the resolved mint: a
+  // proven non-mint candidate's reference must not upgrade method or time.
+  const own = refs.filter(r => r.mint === mint);
+  const method = own.some(r => r.method === "same_post") ? "same_post" : "same_thread";
+  const first = Math.min(...own.filter(r => r.method === method).map(r => r.availableAtMs));
+  // Excluding the other declared candidates needed their identity reads too:
+  // the resolution is only available once those reads exist as of the cutoff.
+  const excludedReadAt = Math.max(0, ...declared.filter(m => m !== mint).map(m => latestReadAt(m) ?? 0));
   // `latest` is when the identity evidence was read; `first` is when the
   // reference existed. A read after the reference is a retroactive identity:
   // valid at decision time, but it was not known when the reference appeared.
-  return { status: "resolved", mint, method, availableAtMs: Math.max(first, latest),
+  return { status: "resolved", mint, method, availableAtMs: Math.max(first, latest, excludedReadAt),
     identityReadAtMs: latest, identityKnownBeforeReference: latest <= first };
 }

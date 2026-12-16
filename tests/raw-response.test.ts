@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {mkdtempSync, readFileSync, writeFileSync, rmSync, statSync, chmodSync, existsSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {captureRawResponse,captureRawRequest,readCapturedJson} from "../src/experiment/raw-response.js";
+import {captureRawResponse,captureRawRequest,readCapturedJson,assertCredentialFreeRpcUrl} from "../src/experiment/raw-response.js";
 const dirs:string[]=[];
 function dir(){const d=mkdtempSync(join(tmpdir(),"raw-first-test-"));dirs.push(d);return d;}
 afterEach(()=>{for(const d of dirs.splice(0))rmSync(d,{recursive:true,force:true});});
@@ -86,5 +86,19 @@ describe("raw-first HTTP acquisition (mocked, no network)",()=>{
     await expect(captureRawRequest(d,"b",url,auth,{method:"GET",body:"{}"},f)).rejects.toThrow(/body/);
     await expect(captureRawRequest(d,"c",url,auth,{method:"POST"},f)).rejects.toThrow(/body/);
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("raw-first RPC endpoint guard",()=>{
+  it("accepts only credential-free https root endpoints",()=>{
+    expect(assertCredentialFreeRpcUrl("https://api.mainnet-beta.solana.com")).toBe("https://api.mainnet-beta.solana.com");
+    expect(assertCredentialFreeRpcUrl("https://api.mainnet-beta.solana.com/")).toBe("https://api.mainnet-beta.solana.com/");
+    for (const bad of [
+      "https://rpc.example/v2/credential-token",
+      "https://rpc.example/?api-key=secret",
+      "https://user:pass@rpc.example/",
+      "http://api.mainnet-beta.solana.com",
+      "https://rpc.example/#frag",
+    ]) expect(()=>assertCredentialFreeRpcUrl(bad)).toThrow("unsafe RPC URL");
   });
 });

@@ -41,6 +41,16 @@ export async function captureRawResponse(
   return captureRawRequest(dir, name, url, headers, {}, fetcher);
 }
 
+/** Raw-first RPC reads persist the endpoint URL in receipts and request maps,
+ * so only credential-free https endpoints are allowed: no userinfo, no query
+ * string, root path only. Credential-in-path providers (…/v2/<token>) rejected. */
+export function assertCredentialFreeRpcUrl(url: string): string {
+  const u = new URL(url);
+  if (u.protocol !== "https:" || u.username || u.password || u.search.length > 0 || u.hash.length > 0 ||
+      (u.pathname !== "/" && u.pathname !== "")) throw new Error("unsafe RPC URL");
+  return url;
+}
+
 export type RawRequest = { method?: "GET" | "POST"; body?: string };
 
 /** Same guarantees as captureRawResponse, for read-only GET or POST queries
