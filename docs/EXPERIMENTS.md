@@ -314,3 +314,16 @@ Totals: 37 posts, **36 resolved** (4 distinct mints), **1 `conflicting_reference
 ## Alert-archive sample — pagination follow-up (2026-12-16, 01:12Z)
 
 `probe:getxapi` now accepts an explicit `--cursor <next_cursor>` (one extra page per call, no automatic loop). Followed the `next_cursor` of the four non-empty alert-archive pages (`2rrg…`, `773RE…`, `3zJuf…`, `TELL…`): each second page returned **0 posts and has_more=false** (`getx-probe-CBDfZX`, `getx-probe-XFjhq4`, `getx-probe-uEQbQn`, `getx-probe-fULAwW`). The provider's `has_more=true` on the first page therefore does not imply more posts for these mint queries: single-page truncation does not explain the alert-volume inversion (`HzSce…` 60 alerts → 0 posts, `2rrg…` 34 → 1) — those results are the full retrieved sets. Spend $0.004, cumulative $0.023.
+
+## Ticker ambiguity in the resolved corpus (2026-12-16) — basis for keeping the dominance rule deferred
+
+Per-ticker pages of the 4-ticker homonymy sample, resolved posts grouped by mint:
+
+| Ticker page | Resolved posts | Distinct mints | Posts per mint (desc) | Largest-mint share |
+|---|---|---|---|---|
+| `$DOOM` (`getx-probe-PvLU6j`) | 8 | 6 | 3, 1, 1, 1, 1, 1 | 37.5% |
+| `$TOMMIE` (`getx-probe-wicEfI`) | 20 | 3 | 10, 8, 2 | 50.0% |
+| `$BITCAT` (`getx-probe-oiflXz`) | 19 | 3 | 17, 1, 1 | 89.5% |
+| `$MAXING` (`getx-probe-B3iIUI`) | 20 | 5 | 12, 5, 1, 1, 1 | 60.0% |
+
+Total: 67 resolved posts over **17 distinct mints** for 4 tickers. Within a single page fetched at one time, a ticker maps to 3–6 distinct mints; a "majority mint wins" rule would misattribute between 10.5% (`$BITCAT`) and 62.5% (`$DOOM`) of the posts that carry an explicit contract address, and ticker-only posts (no address in the text) have no ground truth to measure against at all. Policy unchanged: ticker or name alone ⇒ abstain, dominance rule stays deferred. Zero spend.
