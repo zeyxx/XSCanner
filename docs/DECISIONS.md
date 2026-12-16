@@ -52,7 +52,7 @@ Do not edit TrenchScanner or TokenSage to share this file. Copy the idea, not th
 A post is attributed to a mint only via an explicit reference (address in the same post or same thread, `method` recorded) to an address whose identity read at or before the decision cutoff proves it is a mint. Ticker or name alone never attributes; extra addresses in the same post keep ambiguity. Equally recent identity reads that disagree (mint and non-mint) are `unknown`, not `not_mint`: a lone contradictory address is `identity_unavailable`, and alongside another candidate it yields `conflicting_references`. `method` and the earliest reference come only from references to the resolved mint. The dominance heuristic remains deferred.
 
 ### Rationale
-Measured homonymy justifies it: per-ticker pages resolved to 3–6 distinct mints each (17 mints for 4 tickers), so a majority-mint rule would misattribute 10.5%–62.5% of address-bearing posts; the alert archive shows ~20% of alerts already coexisting with another same-ticker+name address within 24h (June–December 2026 corpus review). A withheld attribution is cheaper than a wrong one, and an unknown address stays in the candidate set so ambiguity fails closed.
+Measured homonymy justifies it: per-ticker pages resolved to 3–6 distinct mints each (17 mints for 4 tickers), so a majority-mint rule would misattribute 10.5%–62.5% of address-bearing posts; the alert-corpus homonymy analysis (15/12/2026) found ~20% of alerts coexisting with another same-ticker+name address within the previous 24h. A withheld attribution is cheaper than a wrong one, and an unknown address stays in the candidate set so ambiguity fails closed.
 
 ### Trade-offs
 - Recall loss: ticker-only or name-only mentions are never attributed.
